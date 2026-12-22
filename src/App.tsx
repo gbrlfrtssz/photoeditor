@@ -49,6 +49,7 @@ export default function App() {
   const [help, setHelp] = useState(false), [toast, setToast] = useState<{ n: number; text: string } | null>(null)
   const input = useRef<HTMLInputElement>(null)
   const current = useRef<string | null>(null)
+  const keepPicking = useRef(false)
 
   const config = edits[active] ?? neutral()
   const [blank] = useState(neutral)
@@ -138,7 +139,7 @@ export default function App() {
       }, (d) => {
         setDirections((x) => [...x.filter((y) => y.reference_id !== r.id), d])
         setEdits((x) => ({ ...x, [r.id]: { ...d.config, masks: x[r.id]?.masks ?? x[active]?.masks ?? [] } }))
-        if (first) { setActive(r.id); setRefId(r.id); setMain('photo'); first = false }
+        if (first) { setActive(r.id); setRefId(r.id); if (!keepPicking.current) setMain('photo'); first = false }
       })
       if (current.current !== photo.id) return
     }
@@ -163,7 +164,7 @@ export default function App() {
   const dropProps = {
     onDragOver: (e: DragEvent) => { e.preventDefault(); setOver(true) },
     onDragLeave: (e: DragEvent) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(false) },
-    onDrop: (e: DragEvent) => { e.preventDefault(); setOver(false); const f = [...e.dataTransfer.files]; setSpace('photo'); if (space === 'photo' && photo && main === 'references') addRefs(f); else load(f[0]) },
+    onDrop: (e: DragEvent) => { e.preventDefault(); setOver(false); const f = [...e.dataTransfer.files]; setSpace('photo'); if (space !== 'photo' || !photo || main !== 'references') load(f[0]) /* References takes its own drops */ },
   }
   const creating = Object.entries(busy).some(([k, v]) => k.startsWith('dir-') && v)
   const label = (d: Direction) => d.reading?.style_label || 'Measured match'
@@ -310,7 +311,7 @@ export default function App() {
 
         <main className="flex min-h-0 min-w-0 flex-1 flex-col">
           {main === 'recipes' ? <Recipes key={photo.id} photo={photo.id} film={photo.film} active={active} onPick={applyRecipe} onShow={() => setMain('photo')} /> : main === 'references' ? (
-            <References refs={refs} done={directions.map((d) => d.reference_id)} queries={analysis?.search_queries ?? []} thinking={!!busy.analysis} error={errors.refs ?? ''} working={creating} selected={refId}
+            <References keep={keepPicking} onShow={(id) => { open(id); setTab('reference') }} refs={refs} done={directions.map((d) => d.reference_id)} queries={analysis?.search_queries ?? []} thinking={!!busy.analysis} error={errors.refs ?? ''} working={creating} selected={refId}
               onAdd={addRefs} onOpen={(id) => { setRefId(id); if (recipe) setActive(NONE); setTab('reference') }} onRemove={dropRef} onCreate={() => create(refs.filter((r) => !directions.some((d) => d.reference_id === r.id)).slice(0, 3))} />
           ) : <>
             <div className="flex h-10 shrink-0 items-center justify-between gap-1 bg-panel px-2">
