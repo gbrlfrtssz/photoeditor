@@ -1,0 +1,55 @@
+import { maskAlpha, measure, pick, render, resize, solve, type Pic } from './engine'
+import type { Config, Mask } from './types'
+
+let full: Pic | null = null, preview: Pic | null = null, small: Pic | null = null
+const refs = new Map<string, Pic>()
+
+async function decode(file: Blob, long = 0): Promise<Pic> {
+  const b = await createImageBitmap(file)
+  if (b.width * b.height > 120e6) throw new Error('This image is too large. The limit is 120 megapixels.')
+  const s = long ? Math.min(1, long / Math.max(b.width, b.height)) : 1, w = Math.max(1, Math.round(b.width * s)), h = Math.max(1, Math.round(b.height * s))
+  const x = new OffscreenCanvas(w, h).getContext('2d', { willReadFrequently: true, colorSpace: 'srgb' })!
+  x.imageSmoothingQuality = 'high'
+  x.drawImage(b, 0, 0, w, h)
+  b.close()
+  return x.getImageData(0, 0, w, h)
+}
+async function encode(p: Pic, type: string, quality: number): Promise<Blob> {
+  const c = new OffscreenCanvas(p.width, p.height), x = c.getContext('2d')!
+  x.putImageData(new ImageData(p.data as Uint8ClampedArray<ArrayBuffer>, p.width, p.height), 0, 0)
+  if (type === 'image/jpeg') { x.globalCompositeOperation = 'destination-over'; x.fillStyle = '#fff'; x.fillRect(0, 0, p.width, p.height) }
+  return c.convertToBlob({ type, quality })
+}
+
+const ops = {
+  async load({ file }: { file: Blob }) {
+    const p = await decode(file)
+    full = p; preview = resize(p, 1600); small = null; refs.clear()
+    return { width: p.width, height: p.height, measured: measure(preview), blob: await encode(preview, 'image/jpeg', 0.92) }
+  },
+  async reference({ file, id }: { file: Blob; id: string }) {
+    const p = await decode(file, 1600)
+    if (Math.min(p.width, p.height) < 90) throw new Error('This picture is too small to study. Open it at full size and copy it again.')
+    refs.set(id, p)
+    return { width: p.width, height: p.height, measured: measure(p), blob: await encode(p, 'image/jpeg', 0.92) }
+  },
+  async forget({ id }: { id: string }) { refs.delete(id) },
+  async render({ config, size }: { config: Config; size: number }) { return encode(render(resize(preview!, size), config), 'image/jpeg', 0.92) },
+  async thumb({ config }: { config: Config }) { small ??= resize(preview!, 300); return encode(render(small, { ...config, grain: 0 }), 'image/jpeg', 0.85) },
+  async mask({ mask }: { mask: Mask }) {
+    const s = resize(preview!, 900), a = maskAlpha(s, mask), d = new ImageData(s.width, s.height)
+    for (let i = 0, q = 0; i < a.length; i++, q += 4) { d.data[q] = 255; d.data[q + 1] = 70; d.data[q + 2] = 60; d.data[q + 3] = a[i] * 150 }
+    return createImageBitmap(d)
+  },
+  async pick({ x, y }: { x: number; y: number }) { return pick(preview!, x, y) },
+  async solve({ id, transfer, extras, ignore }: { id: string; transfer?: object; extras?: object; ignore?: string[] }) { return solve(preview!, refs.get(id)!, transfer, extras, ignore) },
+  async export({ config, type, quality }: { config: Config; type: string; quality: number }) { return encode(render(full!, config), type, quality) },
+}
+
+self.onmessage = async (e: MessageEvent) => {
+  const { n, op, args } = e.data
+  try { self.postMessage({ n, ok: await ops[op as keyof typeof ops](args) }) } catch (err) {
+    const m = (err as Error).name === 'InvalidStateError' ? 'This file could not be opened as an image. It may be damaged.' : (err as Error).message
+    self.postMessage({ n, error: m || 'Something went wrong while processing the picture.' })
+  }
+}

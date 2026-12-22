@@ -1,0 +1,43 @@
+@import 'tailwindcss';
+@font-face { font-family: 'Schibsted Grotesk Variable'; font-weight: 400 900; font-display: swap; src: url('@fontsource-variable/schibsted-grotesk/files/schibsted-grotesk-latin-wght-normal.woff2') format('woff2'); }
+
+/* Neutral greys on purpose: a tinted surround changes how you judge colour in a photo. */
+@theme {
+  --font-sans: 'Schibsted Grotesk Variable', system-ui, sans-serif;
+  --color-raven: #171717;
+  --color-panel: #212121;
+  --color-raised: #2d2d2d;
+  --color-line: #3a3a3a;
+  --color-ink: #ececec;
+  --color-dim: #a6a6a6;
+  --color-powder: #b9cfe0;
+  --color-pop: #ff7a72;
+}
+
+@layer base {
+  html, body, #root { height: 100%; }
+  body { background: var(--color-raven); color: var(--color-ink); font-family: var(--font-sans); font-size: 14px; line-height: 1.5; -webkit-font-smoothing: antialiased; }
+  button { cursor: pointer; }
+  button:disabled { cursor: default; opacity: 0.45; }
+  :focus-visible { outline: 2px solid var(--color-powder); outline-offset: 2px; }
+  * { scrollbar-width: thin; scrollbar-color: #4a4a4a transparent; }
+}
+
+@layer components {
+  .btn { @apply rounded-md bg-raised px-3 py-1.5 text-ink hover:bg-line; }
+  .btn-main { @apply rounded-md bg-powder px-3 py-1.5 font-semibold text-raven hover:bg-white disabled:hover:bg-powder; }
+  .link { @apply text-powder underline decoration-powder/40 underline-offset-2 hover:decoration-powder; }
+  .field { @apply w-full min-w-0 rounded-md border border-line bg-raven px-3 py-1.5 text-ink placeholder:text-dim; }
+  .range { appearance: none; background: transparent; height: 20px; width: 100%; touch-action: pan-y; }
+  .range::-webkit-slider-runnable-track { height: 3px; border-radius: 2px; background: var(--track, #4a4a4a); }
+  .range::-moz-range-track { height: 3px; border-radius: 2px; background: var(--track, #4a4a4a); }
+  .range::-webkit-slider-thumb { appearance: none; width: 13px; height: 13px; margin-top: -5px; border-radius: 50%; background: var(--color-ink); }
+  .range::-moz-range-thumb { width: 13px; height: 13px; border: 0; border-radius: 50%; background: var(--color-ink); }
+  .range.moved::-webkit-slider-thumb { background: var(--color-powder); }
+  .range.moved::-moz-range-thumb { background: var(--color-powder); }
+}
+
+@keyframes sweep { to { transform: translateX(350%); } }
+.busy-bar { position: relative; overflow: hidden; height: 2px; background: var(--color-line); }
+.busy-bar::after { content: ''; position: absolute; inset: 0; width: 30%; background: var(--color-powder); animation: sweep 1.3s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .busy-bar::after { animation: none; width: 100%; opacity: 0.5; } }
