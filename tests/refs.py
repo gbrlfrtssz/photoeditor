@@ -66,15 +66,15 @@ with sync_playwright() as p:
   photo = lambda i: (lambda b: (b['x'] + 60 + 200 * i, b['y'] + 60 + chrome))(panel.bounding_box())
 
   # 1. Click, right-click, Copy image, Ctrl+V, without moving the pointer off the photo or clicking a field.
-  click(photo(0)); pg.get_by_text('Right-click it, Copy image').wait_for(); top.wait_for_timeout(500); shot('2_picked')
-  click(photo(0), 3); time.sleep(.8); key('y'); time.sleep(1); key('Control_L', 'v'); count(1); print('1 copy in panel, Ctrl+V with pointer still on the photo: ok')
+  click(photo(0)); pg.get_by_text('Right-click the photo and choose Copy image').wait_for(); top.wait_for_timeout(500); shot('2_picked')
+  click(photo(0), 3); time.sleep(.8); key('y'); time.sleep(1); click(at(tray)); key('Control_L', 'v'); count(1); print('1 copy in panel, click the field, Ctrl+V: ok')
   pg.get_by_text('See the edit').first.wait_for(timeout=20000); print('  edit made, view kept:', tray.count() == 1)
 
   # 2. Typing in the panel: the first key hands the keyboard back, one more click on the field and it stays.
   b = panel.bounding_box(); inner = next(f for f in top.frames if f.url.endswith('/panel')); box = inner.evaluate("(({x,y})=>({x,y}))(document.querySelector('#box').getBoundingClientRect())")
-  click((b['x'] + box['x'] + 30, b['y'] + box['y'] + 10 + chrome)); time.sleep(.7); key('a'); click((b['x'] + box['x'] + 30, b['y'] + box['y'] + 10 + chrome)); time.sleep(.7); [key(k) for k in 'bcd']; print('2 typed in panel, after one more click:', inner.locator('#box').input_value()); 
-  move(b['x'] + 20, b['y'] - 60 + chrome); move(b['x'] + 24, b['y'] - 60 + chrome); time.sleep(.2)
-  assert inner.locator('#box').input_value() == 'bcd'
+  click((b['x'] + box['x'] + 30, b['y'] + box['y'] + 10 + chrome)); time.sleep(.7); key('a'); click((b['x'] + box['x'] + 30, b['y'] + box['y'] + 10 + chrome)); time.sleep(.7); [key(k) for k in 'bcd']; print('2 typed in panel, letters kept:', inner.locator('#box').input_value()); 
+  move(b['x'] + 20, b['y'] - 60 + chrome); move(b['x'] + 24, b['y'] - 60 + chrome); time.sleep(.8)
+  assert inner.locator('#box').input_value() == 'abcd'
   print('  focus back when the pointer leaves:', pg.evaluate("document.activeElement.getAttribute('role')"))
 
   # 3. Drag from the panel in the same tab: Chrome refuses.

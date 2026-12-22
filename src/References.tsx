@@ -46,9 +46,9 @@ type Focus = 'ready' | 'results' | 'away'
 
 /**
  * Pasting and dropping work anywhere on the page while this view is open.
- * A click in the Unsplash panel moves the keyboard into that frame, where this page cannot hear a paste, so it is
- * taken back a moment later. Someone who tabs into the panel keeps it. Someone who types after clicking in it gets it
- * back at the first key, and has to click the field once more: the browser forgets which field it was.
+ * A click in the Unsplash panel moves the keyboard into that frame, where this page cannot hear a paste. It is only taken
+ * back once the pointer has left the panel for a moment: doing it earlier gets in the way of the panel's own menu, where
+ * Copy image is chosen. Someone who tabs into the panel keeps the keyboard there.
  */
 function usePickup(tray: RefObject<HTMLDivElement | null>, results: RefObject<HTMLDivElement | null>, take: (p: Promise<Pickup>) => void) {
   const [focus, setFocus] = useState<Focus>('ready'), [over, setOver] = useState(false), [picked, setPicked] = useState(false)
@@ -56,30 +56,16 @@ function usePickup(tray: RefObject<HTMLDivElement | null>, results: RefObject<HT
   latest.current = take
   useEffect(() => {
     const quit = new AbortController(), o = { signal: quit.signal, capture: true }
-    let timer = 0, tabbed = 0, taken = false, typing = false
+    let timer = 0, tabbed = 0
     const frame = () => { const el = document.activeElement as HTMLElement | null; return el?.tagName === 'IFRAME' && results.current?.contains(el) ? el : null }
     const look = () => setFocus(!document.hasFocus() ? 'away' : frame() ? 'results' : 'ready')
-    const back = () => { if (frame() && document.hasFocus()) { tray.current?.focus({ preventScroll: true }); taken = true } look() }
-    addEventListener('blur', () => {
-      clearTimeout(timer)
-      setTimeout(() => {
-        look()
-        if (!frame() || performance.now() - tabbed < 500) return
-        setPicked(true)
-        if (!typing) timer = window.setTimeout(back, 350)
-      })
-    }, { signal: quit.signal })
+    const back = () => { timer = 0; if (frame() && document.hasFocus()) tray.current?.focus({ preventScroll: true }); look() }
+    addEventListener('blur', () => setTimeout(() => { look(); if (frame() && performance.now() - tabbed > 500) setPicked(true) }), { signal: quit.signal })
     addEventListener('focus', look, { signal: quit.signal })
     addEventListener('focusin', look, o)
     document.addEventListener('visibilitychange', look, o)
-    addEventListener('pointermove', (e) => { if (frame() && !results.current?.contains(e.target as Node) && performance.now() - tabbed > 500) { typing = false; back() } else look(); taken = false }, o)
-    addEventListener('pointerdown', () => { taken = false }, o)
-    addEventListener('keydown', (e) => {
-      if (e.key === 'Tab') { tabbed = performance.now(); taken = false; return }
-      if (e.ctrlKey || e.metaKey || e.altKey || ['Control', 'Meta', 'Alt', 'Shift'].includes(e.key)) return
-      const inner = results.current?.querySelector('iframe')
-      if (taken && inner) { typing = true; taken = false; e.preventDefault(); inner.focus() }
-    }, o)
+    addEventListener('pointermove', (e) => { if (frame() && !results.current?.contains(e.target as Node) && performance.now() - tabbed > 500) timer ||= window.setTimeout(back, 450); else look() }, o)
+    addEventListener('keydown', (e) => { if (e.key === 'Tab') tabbed = performance.now() }, o)
     addEventListener('paste', (e) => {
       if ((e.target as HTMLElement).closest?.('input, textarea') && !e.clipboardData?.files.length) return
       e.preventDefault(); e.stopPropagation()
@@ -119,8 +105,8 @@ export default function References({ refs, done, queries, thinking, error, worki
   const search = (e: FormEvent) => { e.preventDefault(); if (text.trim()) setQuery(text.trim()) }
   const touch = matchMedia('(pointer: coarse)').matches, full = refs.length >= 6
   const title = over ? 'Drop it to use this photo' : opening ? 'Opening the photo…' : full ? 'Six references is the limit. Remove one to add another.' : touch ? 'Copy a photo, then hold here and choose Paste'
-    : focus === 'away' ? `Click here, then press ${KEY}` : picked ? `Right-click it, Copy image, ${KEY}` : `Copy a photo, then press ${KEY}`
-  const help = focus === 'results' ? 'Move the pointer out of the results before you paste.' : picked ? 'No Copy image in the menu? Download the photo, then drop the file here.' : 'Or drop a photo or a file here. The edit starts by itself.'
+    : focus === 'away' || focus === 'results' ? `Copied it? Click here, then press ${KEY}` : picked ? `Now press ${KEY}` : `Copy a photo, then press ${KEY}`
+  const help = picked && focus === 'results' ? 'Right-click the photo and choose Copy image first.' : picked ? 'No Copy image in the menu? Download the photo, then drop the file here.' : 'Or drop a photo or a file here. The edit starts by itself.'
   return (
     <div className="flex h-full flex-col">
       <section className="border-b border-line px-4 py-3 lg:px-6" aria-label="Add a reference">
