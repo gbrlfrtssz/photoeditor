@@ -22,16 +22,17 @@ export const Pencil = () => (
   </svg>
 )
 
+const REEL: [string, string][] = [['Space', 'Play or pause'], ['← and →', 'Previous and next shot'], ['T', 'Add text here'], ['Delete', 'Remove the chosen shot or text'], ['Ctrl Z', 'Undo'], ['Ctrl Shift Z', 'Redo'], ['?', 'This list']]
 const KEYS: [string, string][] = [['B (hold)', 'See the original'], ['1 2 3 4', 'Before / After, Original, Edited, Side by side'], ['J and K', 'Previous and next look'], ['Ctrl Z', 'Undo'], ['Ctrl Shift Z', 'Redo'],
   ['+ and −', 'Zoom, or use the mouse wheel'], ['0', 'Fit the photo'], ['H', 'Hand, to move a zoomed photo'], ['F', 'Focus view'], ['[ and ]', 'Hide the left or right panel'], ['Double-click', 'Reset a slider or wheel'], ['?', 'This list']]
-export function Shortcuts({ onClose }: { onClose: () => void }) {
+export function Shortcuts({ reel, onClose }: { reel: boolean; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => { ref.current?.showModal() }, [])
   return (
     <dialog ref={ref} onClose={onClose} onClick={(e) => e.target === e.currentTarget && onClose()} aria-label="Keyboard shortcuts" className="w-[min(92vw,420px)] rounded-lg border border-line bg-panel p-0 text-ink backdrop:bg-black/60">
       <div className="p-5">
         <div className="mb-3 flex items-center justify-between"><h2 className="text-lg font-semibold">Keyboard shortcuts</h2><IconButton icon="close" label="Close shortcuts" onClick={onClose} /></div>
-        <dl className="grid grid-cols-[auto_1fr] items-baseline gap-x-5 gap-y-2">{KEYS.map(([k, d]) => <div key={k} className="contents"><dt className="text-powder">{k}</dt><dd>{d}</dd></div>)}</dl>
+        <dl className="grid grid-cols-[auto_1fr] items-baseline gap-x-5 gap-y-2">{(reel ? REEL : KEYS).map(([k, d]) => <div key={k} className="contents"><dt className="text-powder">{k}</dt><dd>{d}</dd></div>)}</dl>
       </div>
     </dialog>
   )

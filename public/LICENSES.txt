@@ -534,3 +534,14 @@ necessary.  Here is a sample; alter the names:
   Ty Coon, President of Vice
 
 That's all there is to it!
+
+
+------------------------------------------------------------------------
+Mediabunny and @mediabunny/aac-encoder, version 1.66.8
+Copyright (c) Vanilagy and contributors. Mozilla Public License 2.0.
+Used unmodified to write MP4 files. Source and licence: https://github.com/Vanilagy/mediabunny
+The AAC encoder in it is built from FFmpeg (https://ffmpeg.org), GNU Lesser General Public License 2.1 or later.
+
+------------------------------------------------------------------------
+Instrument Sans and Instrument Serif
+Copyright the Instrument Sans and Instrument Serif project authors. SIL Open Font License 1.1, https://openfontlicense.org

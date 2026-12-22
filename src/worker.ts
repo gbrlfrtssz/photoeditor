@@ -47,6 +47,11 @@ const ops = {
   async forget({ id }: { id: string }) { refs.delete(id) },
   async render({ config, size }: { config: Config; size: number }) { return encode(render(resize(preview!, size), config), 'image/jpeg', 0.92) },
   async thumb({ config }: { config: Config }) { small ??= resize(preview!, 300); return encode(render(small, { ...config, grain: 0 }), 'image/jpeg', 0.85) },
+  /** One picture that is not the open photo, with a look on it. The reel uses this. */
+  async look({ file, config, size }: { file: Blob; config: Config | null; size: number }) {
+    const p = await decode(file, size)
+    return { width: p.width, height: p.height, blob: await encode(config ? render(p, config) : p, 'image/jpeg', 0.93) }
+  },
   async mask({ mask }: { mask: Mask }) {
     const s = resize(view!, 900), a = maskAlpha(s, mask), d = new ImageData(s.width, s.height)
     for (let i = 0, q = 0; i < a.length; i++, q += 4) { d.data[q] = 255; d.data[q + 1] = 70; d.data[q + 2] = 60; d.data[q + 3] = a[i] * 150 }

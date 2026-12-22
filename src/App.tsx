@@ -16,7 +16,7 @@ import Scope, { usePixels } from './Scope'
 import Stage, { FIT, useEdited, zoomBy, type View, type Zoom } from './Stage'
 import { Busy, Notice } from './ui'
 import { useHistory } from './useHistory'
-import VideoPreview from './VideoPreview'
+import VideoEditor from './video/VideoEditor'
 import type { Analysis, Config, Direction, Mask, Measured, Photo, Reading, Reference, Report } from './types'
 
 type Tab = 'analysis' | 'reference' | 'adjust' | 'masks'
@@ -43,7 +43,7 @@ export default function App() {
   const [maskId, setMaskId] = useState<string | null>(null)
   const [showMask, setShowMask] = useState(true)
   const [brush, setBrush] = useState<Brush>({ on: false, size: 0.06, feather: 60, erase: false })
-  const [space, setSpace] = useState<'photo' | 'video'>('photo')
+  const [space, setSpace] = useState<'photo' | 'video'>('photo'), [visited, setVisited] = useState(false)
   const [left, setLeft] = useState(true), [right, setRight] = useState(true), [focus, setFocus] = useState(false), [scope, setScope] = useState(() => innerWidth >= 640)
   const [dock, setDock] = useState<number | null>(null), [dragging, setDragging] = useState(false)
   const [zoom, setZoom] = useState<Zoom>(FIT), [hand, setHand] = useState(false), [peek, setPeek] = useState(false)
@@ -167,10 +167,11 @@ export default function App() {
     setEdits((e) => { const keep = Object.fromEntries(Object.entries(e).filter(([k]) => !k.startsWith('r:') || k === active)); return { ...keep, [key]: { ...recipeConfig(r, photo.film, grain), masks: e[active]?.masks ?? [] } } })
     setActive(key); if (!stay) setTab('reference')
   }
+  const spaceRef = useRef(space); spaceRef.current = space
   const pasted = useRef<(f: File[]) => void>(() => {})
   pasted.current = (f) => (photo ? addRefs(f) : load(f[0]))
   useEffect(() => {
-    const on = (e: ClipboardEvent) => { const f = [...(e.clipboardData?.files ?? [])]; if (f.length) { e.preventDefault(); pasted.current(f) } }
+    const on = (e: ClipboardEvent) => { const f = [...(e.clipboardData?.files ?? [])]; if (f.length && spaceRef.current === 'photo') { e.preventDefault(); pasted.current(f) } }
     addEventListener('paste', on)
     return () => removeEventListener('paste', on)
   }, [])
@@ -263,16 +264,19 @@ export default function App() {
     <footer className="flex h-11 shrink-0 items-center border-t border-line bg-raven px-2">
       <span className="flex-1" />
       <nav aria-label="Workspace" className="flex h-full">
-        {([['photo', 'Photo'], ['video', 'Video']] as const).map(([v, n]) => <button key={v} aria-current={space === v ? 'page' : undefined} onClick={() => { setSpace(v); setExporting(false) }} className={`relative flex items-center gap-2 px-5 transition-colors focus-visible:outline-offset-[-2px] ${space === v ? 'text-powder' : 'text-dim hover:text-ink'}`}><Icon name={v} />{n}{v === 'video' && <span className="narrow text-dim">preview</span>}{space === v && <span className="absolute inset-x-3 top-0 h-0.5 bg-powder" />}</button>)}
+        {([['photo', 'Photo'], ['video', 'Video']] as const).map(([v, n]) => <button key={v} aria-current={space === v ? 'page' : undefined} onClick={() => { setSpace(v); setExporting(false); if (v === 'video') setVisited(true) }} className={`relative flex items-center gap-2 px-5 transition-colors focus-visible:outline-offset-[-2px] ${space === v ? 'text-powder' : 'text-dim hover:text-ink'}`}><Icon name={v} />{n}{space === v && <span className="absolute inset-x-3 top-0 h-0.5 bg-powder" />}</button>)}
       </nav>
       <span className="flex flex-1 justify-end"><IconButton icon="keys" label="Keyboard shortcuts" keys="?" onClick={() => setHelp(true)} /></span>
     </footer>
   )
   const dropping = over && photo && space === 'photo' && <div className="pointer-events-none fixed inset-0 z-50 grid place-items-center bg-black/60"><p className="rounded-lg border border-powder bg-panel px-6 py-4 text-lg font-semibold">{main === 'references' ? 'Drop to add a reference' : 'Drop to open this photo instead'}</p></div>
-  const dialog = help && <Shortcuts onClose={() => setHelp(false)} />
+  const dialog = help && <Shortcuts reel={space === 'video'} onClose={() => setHelp(false)} />
 
-  if (space === 'video') return <div className="shell" {...dropProps}>{file}<VideoPreview photo={photo} />{bottom}{dialog}</div>
-  if (!photo) return <div className="shell" {...dropProps}>{file}<Start over={over} uploading={uploading} error={errors.upload} onOpen={() => input.current?.click()} />{bottom}{dialog}</div>
+  // The video workspace stays alive while you go back to the photo, so nothing in it is lost.
+  const video = visited && <VideoEditor key="video" shown={space === 'video'} grain={grain} openPhoto={photo ? async () => new File([await run<Blob>('export', { config: cfg, type: 'image/jpeg', quality: 0.95 })], photo.name.replace(/\.\w+$/, '') + '.jpg', { type: 'image/jpeg' }) : null} />
+
+  if (space === 'video') return <div className="shell" {...dropProps}>{file}{video}{bottom}{dialog}</div>
+  if (!photo) return <div className="shell" {...dropProps}>{file}{video}<Start over={over} uploading={uploading} error={errors.upload} onOpen={() => input.current?.click()} />{bottom}{dialog}</div>
 
   const nav = (on: boolean) => `flex w-full items-center justify-between gap-2 rounded-[5px] px-3 py-2 text-left transition-colors max-lg:justify-center max-lg:rounded-none max-lg:border-b-2 max-lg:px-1 max-lg:text-[13px] max-lg:[font-stretch:84%] ${on ? 'bg-raised text-powder max-lg:border-powder max-lg:bg-transparent' : 'hover:bg-raised/60 max-lg:border-transparent'}`
   const replace = <><button className="link" disabled={uploading} onClick={() => input.current?.click()}>{uploading ? 'Opening…' : 'Replace'}</button><button className="link" onClick={removePhoto}>Remove</button></>
@@ -373,7 +377,7 @@ export default function App() {
           </div>
         </aside>
       </div>
-      {bottom}{dropping}{dialog}
+      {video}{bottom}{dropping}{dialog}
     </div>
   )
 }

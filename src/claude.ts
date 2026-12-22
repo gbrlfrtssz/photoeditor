@@ -14,7 +14,7 @@ const WHY: Record<string, string> = {
   image_rejected: 'Claude could not open this picture. Try a JPG version.', images_unavailable: 'This view cannot send photos to Claude. Open the page on claude.ai in a browser.',
   invalid_json: 'Claude gave an incomplete answer. Try again.', empty_completion: 'Claude gave an empty answer. Try again.',
 }
-async function ask(prompt: string, options: object) {
+export async function ask(prompt: string, options: object) {
   const sample = await sampleReady
   if (!sample) throw new Error('Claude is not available in this view. Open the page on claude.ai while signed in.')
   try { return (await sample.json(prompt, options)) as Record<string, unknown> } catch (e) {
@@ -22,11 +22,11 @@ async function ask(prompt: string, options: object) {
     throw new Error(WHY[code] ?? 'Claude could not answer just now. Try again in a moment.')
   }
 }
-const str = (v: unknown) => (typeof v === 'string' || typeof v === 'number' ? String(v).trim() : '')
-const list = (v: unknown) => (Array.isArray(v) ? v : [])
-const strs = (v: unknown, n = 6) => list(v).map(str).filter(Boolean).slice(0, n)
-const num = (v: unknown, a: number, b: number, d: number) => { const x = Number(v); return v !== null && v !== '' && Number.isFinite(x) ? Math.min(b, Math.max(a, x)) : d }
-const pick = <T extends string>(v: unknown, o: readonly T[], d: T) => (o.includes(v as T) ? (v as T) : d)
+export const str = (v: unknown) => (typeof v === 'string' || typeof v === 'number' ? String(v).trim() : '')
+export const list = (v: unknown) => (Array.isArray(v) ? v : [])
+export const strs = (v: unknown, n = 6) => list(v).map(str).filter(Boolean).slice(0, n)
+export const num = (v: unknown, a: number, b: number, d: number) => { const x = Number(v); return v !== null && v !== '' && Number.isFinite(x) ? Math.min(b, Math.max(a, x)) : d }
+export const pick = <T extends string>(v: unknown, o: readonly T[], d: T) => (o.includes(v as T) ? (v as T) : d)
 
 export async function analyse(photo: Blob, measured: Measured): Promise<Analysis> {
   const r = await ask(`You are an experienced photo editor. Analyse the attached photograph. Be specific to what is visible in it; no generic praise.
