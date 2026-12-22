@@ -29,6 +29,11 @@ export function useHistory(photo: string, live: Step, restore: (s: Step) => void
     bump((n) => n + 1)
     return true
   }
+  const remap = useCallback((f: (e: Step['edits']) => Step['edits']) => {
+    store()
+    const s = h.current, on = (x: Step) => ({ ...x, edits: f(x.edits) })
+    h.current = { ...s, now: on(s.now), past: s.past.map(on), next: s.next.map(on) }
+  }, [store])
   const pending = live.edits !== h.current.now.edits
-  return { undo: () => go('past', 'next'), redo: () => go('next', 'past'), canUndo: pending || h.current.past.length > 0, canRedo: !pending && h.current.next.length > 0 }
+  return { remap, undo: () => go('past', 'next'), redo: () => go('next', 'past'), canUndo: pending || h.current.past.length > 0, canRedo: !pending && h.current.next.length > 0 }
 }

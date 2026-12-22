@@ -14,7 +14,7 @@ export function PhotoInfo({ photo }: { photo: Photo }) {
 export function AnalysisPanel({ photo, film, analysis, busy, error, onRun, onSearch }: { photo: Photo; film: string | null; analysis: Analysis | null; busy: boolean; error: string; onRun: () => void; onSearch: () => void }) {
   return (
     <div>
-      <Section title={photo.name}><PhotoInfo photo={photo} />{film && <p className="mt-1"><span className="text-dim">Shot in</span> {film}</p>}{photo.raf && <p className="mt-3 text-dim">Opened from the picture your camera developed inside the RAF, film simulation included. The raw sensor data is not used yet, so blown highlights cannot be recovered.</p>}</Section>
+      <Section title={photo.name}><PhotoInfo photo={photo} />{film && <p className="mt-1"><span className="text-dim">Shot in</span> {film}</p>}{photo.raf && <p className="mt-3 text-dim">The camera's own JPEG, with its film simulation baked in, opens first. The RAW replaces it once it is developed: more detail, a neutral look and highlights you can bring back. Switch between them above the photo. RAW decoding by LibRaw.</p>}</Section>
       {busy && <Busy>Looking at light, colour and composition…</Busy>}
       {error && <Notice bad onRetry={onRun}>{error}</Notice>}
       {!busy && !analysis && !error && <button className="btn-main" onClick={onRun}>Analyse photo</button>}

@@ -52,7 +52,7 @@ export function Strip({ photo, looks, active, fresh, busy, onPick, onAll }: { ph
           last = l.group
           return (
             <button key={l.id} data-group={first ? l.group : undefined} aria-pressed={l.id === active} title={l.name} onClick={() => onPick(l)} className={`w-[var(--f)] shrink-0 text-left focus-visible:outline-offset-[-2px] ${first && l.id !== looks[0].id ? 'ml-4' : ''}`}>
-              <Frame photo={photo.id} id={l.thumbKey ?? l.id} config={l.config} src={l.src} on={l.id === active} />
+              <Frame photo={photo.url} id={l.thumbKey ?? l.id} config={l.config} src={l.src} on={l.id === active} />
               <span className={`narrow mt-1 block truncate ${l.id === active ? 'text-ink' : 'text-dim'}`}>{l.name}</span>
             </button>
           )

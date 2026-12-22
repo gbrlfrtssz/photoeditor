@@ -24,7 +24,7 @@ with sync_playwright() as p:
   pg.on('console',lambda m:errs.append(m.text) if m.type=='error' else None);pg.on('pageerror',lambda e:errs.append(str(e)))
   pg.add_init_script(MOCK);pg.goto('http://127.0.0.1:8777/')
   for f in ('/home/claude/raw/rawji/example.RAF','/home/claude/raw/xt4.RAF'):
-    pg.locator('input[type=file]').first.set_input_files(f);pg.locator('aside p[title="'+f.split('/')[-1]+'"]').wait_for(timeout=60000);pg.get_by_text('Opened from the picture').wait_for(timeout=60000);pg.get_by_text('Editing opportunities').wait_for();pg.wait_for_timeout(500)
+    pg.locator('input[type=file]').first.set_input_files(f);pg.locator('aside p[title="'+f.split('/')[-1]+'"]').wait_for(timeout=60000);pg.get_by_text('baked in, opens first').wait_for(timeout=60000);pg.get_by_text('Editing opportunities').wait_for();pg.wait_for_timeout(500)
     print(f[-12:],' | '.join(pg.locator('dl').first.inner_text().split('\n')))
   pg.screenshot(path='/tmp/m0.png')
   pg.get_by_role('tab',name='Masks').click()

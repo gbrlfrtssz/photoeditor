@@ -4,15 +4,17 @@
    Radii are fractions of the long edge, so a small preview matches the full export. */
 import { BANDS, ZONES, neutral, spline } from './config'
 import { ORDER, TABLES } from './films'
+import { SCENE_WHITE, develop, sceneLook, seen, withMask } from './scene'
 import type { BandName, Config, Mask, Measured, Point, Stroke, Zone } from './types'
 
-export interface Pic { data: Uint8ClampedArray; width: number; height: number }
+/** `scene` marks 16-bit RAW data, see scene.ts. Everything else is an ordinary 8-bit picture. */
+export interface Pic { data: Uint8ClampedArray | Uint16Array; width: number; height: number; scene?: boolean }
 type RGB = [number, number, number]
 const LUT_N = 40
 const CENTERS = [0, 30, 60, 120, 180, 220, 270, 320, 360]
-const luma = (r: number, g: number, b: number) => 0.2126 * r + 0.7152 * g + 0.0722 * b
+export const luma = (r: number, g: number, b: number) => 0.2126 * r + 0.7152 * g + 0.0722 * b
 const clip = (v: number, a = 0, b = 1) => (v < a ? a : v > b ? b : v)
-const smooth = (a: number, b: number, x: number) => { const t = clip((x - a) / (b - a)); return t * t * (3 - 2 * t) }
+export const smooth = (a: number, b: number, x: number) => { const t = clip((x - a) / (b - a)); return t * t * (3 - 2 * t) }
 const isLine = (p: Point[]) => p.length === 2 && p[0][0] === 0 && p[0][1] === 0 && p[1][0] === 1 && p[1][1] === 1
 
 function hsv(r: number, g: number, b: number): RGB {
@@ -83,7 +85,7 @@ export function toneColour(c: Config) {
 export function resize(p: Pic, long: number): Pic {
   const s = long / Math.max(p.width, p.height)
   if (s >= 1) return p
-  const w = Math.max(1, Math.round(p.width * s)), h = Math.max(1, Math.round(p.height * s)), out = new Uint8ClampedArray(w * h * 4)
+  const w = Math.max(1, Math.round(p.width * s)), h = Math.max(1, Math.round(p.height * s)), out = p.scene ? new Uint16Array(w * h * 4) : new Uint8ClampedArray(w * h * 4)
   for (let y = 0; y < h; y++) {
     const y0 = Math.floor((y * p.height) / h), y1 = Math.max(y0 + 1, Math.floor(((y + 1) * p.height) / h))
     for (let x = 0; x < w; x++) {
@@ -94,7 +96,7 @@ export function resize(p: Pic, long: number): Pic {
       out[o] = r / c; out[o + 1] = g / c; out[o + 2] = b / c; out[o + 3] = a / c
     }
   }
-  return { data: out, width: w, height: h }
+  return { data: out, width: w, height: h, scene: p.scene }
 }
 
 function gauss(src: Float32Array, w: number, h: number, sigma: number): Float32Array {
@@ -135,14 +137,15 @@ function gauss(src: Float32Array, w: number, h: number, sigma: number): Float32A
 
 function detail(p: Pic, c: Config): Pic {
   if (!(c.noise_reduction || c.clarity || c.texture || c.dehaze || c.sharpness)) return p
-  const { width: w, height: h } = p, n = w * h, long = Math.max(w, h), d = new Uint8ClampedArray(p.data)
+  const { width: w, height: h } = p, n = w * h, long = Math.max(w, h), S = p.scene ? SCENE_WHITE : 255, d = p.scene ? new Uint16Array(p.data) : new Uint8ClampedArray(p.data)
+  const put = p.scene ? (i: number, v: number) => { d[i] = v < 0 ? 0 : v > 65535 ? 65535 : v } : (i: number, v: number) => { d[i] = v }
   let l = new Float32Array(n)
-  for (let i = 0, q = 0; i < n; i++, q += 4) l[i] = luma(d[q], d[q + 1], d[q + 2]) / 255
+  for (let i = 0, q = 0; i < n; i++, q += 4) l[i] = luma(d[q], d[q + 1], d[q + 2]) / S
   if (c.noise_reduction) {
     const k = c.noise_reduction / 100, s = Math.max(0.6, (long / 1200) * (0.5 + 2 * k))
     // Colour noise: blur the colour, keep the brightness. Brightness noise: smooth only where neighbours are alike.
     const cr = new Float32Array(n), cb = new Float32Array(n)
-    for (let i = 0, q = 0; i < n; i++, q += 4) { cr[i] = d[q] / 255 - l[i]; cb[i] = d[q + 2] / 255 - l[i] }
+    for (let i = 0, q = 0; i < n; i++, q += 4) { cr[i] = d[q] / S - l[i]; cb[i] = d[q + 2] / S - l[i] }
     const br = gauss(cr, w, h, s), bb = gauss(cb, w, h, s), y2 = new Float32Array(l), R = Math.max(1, Math.min(4, Math.round(long / 1400))), v = (10 + 45 * k) / 255, amt = 0.4 + 0.6 * k
     for (let y = R; y < h - R; y++) for (let x = R; x < w - R; x++) {
       const i = y * w + x, c0 = l[i]
@@ -151,15 +154,15 @@ function detail(p: Pic, c: Config): Pic {
       y2[i] = c0 + (s1 / s2 - c0) * amt
     }
     l = y2
-    for (let i = 0, q = 0; i < n; i++, q += 4) { const r = l[i] + br[i], b = l[i] + bb[i]; d[q] = r * 255; d[q + 2] = b * 255; d[q + 1] = ((l[i] - 0.2126 * r - 0.0722 * b) / 0.7152) * 255 }
+    for (let i = 0, q = 0; i < n; i++, q += 4) { const r = l[i] + br[i], b = l[i] + bb[i]; put(q, r * S); put(q + 2, b * S); put(q + 1, ((l[i] - 0.2126 * r - 0.0722 * b) / 0.7152) * S) }
   }
-  if (!(c.clarity || c.texture || c.dehaze || c.sharpness)) return { data: d, width: w, height: h }
+  if (!(c.clarity || c.texture || c.dehaze || c.sharpness)) return { data: d, width: w, height: h, scene: p.scene }
   const wide = c.clarity || c.dehaze ? gauss(l, w, h, Math.max(1, long * 0.02)) : null
   const t1 = c.texture ? gauss(l, w, h, Math.max(0.5, long * 0.0005)) : null, t2 = c.texture ? gauss(l, w, h, Math.max(1, long * 0.003)) : null
   const sp = c.sharpness ? gauss(l, w, h, Math.max(0.5, long * 0.0004)) : null
   for (let i = 0, q = 0; i < n; i++, q += 4) {
-    let add = 0, r = d[q] / 255, g = d[q + 1] / 255, b = d[q + 2] / 255
-    if (c.clarity) add += (l[i] - wide![i]) * (c.clarity / 100) * 0.8 * (1 - (2 * l[i] - 1) ** 2)
+    let add = 0, r = d[q] / S, g = d[q + 1] / S, b = d[q + 2] / S
+    if (c.clarity) add += (l[i] - wide![i]) * (c.clarity / 100) * 0.8 * Math.max(0, 1 - (2 * l[i] - 1) ** 2)
     if (t1) add += (t1[i] - t2![i]) * (c.texture / 100) * 1.2
     if (sp) add += (l[i] - sp[i]) * (c.sharpness / 100) * 2
     if (c.dehaze) {
@@ -168,15 +171,15 @@ function detail(p: Pic, c: Config): Pic {
       const m = luma(r, g, b)
       r = m + (r - m) * s; g = m + (g - m) * s; b = m + (b - m) * s
     }
-    d[q] = (r + add) * 255; d[q + 1] = (g + add) * 255; d[q + 2] = (b + add) * 255
+    put(q, (r + add) * S); put(q + 1, (g + add) * S); put(q + 2, (b + add) * S)
   }
-  return { data: d, width: w, height: h }
+  return { data: d, width: w, height: h, scene: p.scene }
 }
 
 const FN = 17
 let filmBytes: Uint8Array | null = null
 /** Film simulation: a table for colour, a filtered grey mix for Acros and Monochrome. Starts from a Provia-like picture. */
-function filmColour(id: string) {
+export function filmColour(id: string) {
   const [base, filter] = id.split('-'), at = ORDER.indexOf(id)
   if (at < 0) {
     if (base !== 'acros' && base !== 'mono') return null
@@ -342,8 +345,20 @@ function local(base: Pic, src: Pic, m: Mask): Pic {
   return { data: d, width: base.width, height: base.height }
 }
 
+function renderScene(src: Pic, c: Config): Pic {
+  const p = develop(detail(src, c), c), on = c.masks.filter((m) => m.on && Object.values(m.adjust).some(Boolean)), base = on.length > 1 ? new Uint8ClampedArray(p.data) : p.data, d = p.data
+  let view: Pic | null = null
+  for (const m of on) {
+    if (m.type === 'colour' || m.range[0] > 0 || m.range[1] < 100) view ??= seen(src)
+    const a = maskAlpha(view ?? src, m), n = withMask(c, m.adjust), e = develop(detail(src, n), n).data
+    for (let i = 0, q = 0; i < a.length; i++, q += 4) if (a[i] > 0.002) for (let j = 0; j < 3; j++) d[q + j] += (e[q + j] - base[q + j]) * a[i]
+  }
+  return finish(p, c)
+}
+
 /** Returns a new picture; the input is never modified. */
 export function render(src: Pic, c: Config): Pic {
+  if (src.scene) return renderScene(src, c)
   let p = tone(detail(src, c), c)
   for (const m of c.masks) p = local(p, src, m)
   return finish(p, c)
@@ -366,10 +381,10 @@ type Sample = Float64Array
 interface Look { tone: number[]; casts: [number, number][]; share: number[]; chroma: number[] }
 
 function sample(p: Pic, n = 4000): Sample {
-  const s = resize(p, 256), total = s.width * s.height, m = Math.min(n, total), out = new Float64Array(m * 3)
+  const S = p.scene ? SCENE_WHITE : 255, s = resize(p, 256), total = s.width * s.height, m = Math.min(n, total), out = new Float64Array(m * 3)
   for (let i = 0; i < m; i++) { // golden-ratio steps: an even spread that is the same every time
     const q = (total <= n ? i : Math.floor(((i * 0.6180339887) % 1) * total)) * 4
-    for (let j = 0; j < 3; j++) out[i * 3 + j] = s.data[q + j] / 255
+    for (let j = 0; j < 3; j++) out[i * 3 + j] = s.data[q + j] / S
   }
   return out
 }
@@ -484,7 +499,7 @@ function toConfig(x: number[], mono: boolean, base: Partial<Config>): Config {
   c.curves.rgb = [[0, Math.max(0, x[16]) * 0.16], [1, 1 - Math.max(0, x[17]) * 0.16]]
   return c
 }
-function apply(c: Config, s: Sample): Sample { const f = toneColour(c), o = new Float64Array(s.length); for (let i = 0; i < s.length; i += 3) f(s[i], s[i + 1], s[i + 2], o, i); return o }
+function apply(c: Config, s: Sample, scene?: boolean): Sample { const f = scene ? sceneLook(c) : toneColour(c), o = new Float64Array(s.length); for (let i = 0; i < s.length; i += 3) f(s[i], s[i + 1], s[i + 2], o, i); return o }
 
 function solveLinear(A: number[][], b: number[]) {
   const n = b.length, M = A.map((r, i) => [...r, b[i]])
@@ -523,7 +538,7 @@ function minimise(f: (x: number[]) => number[], x: number[], lo: number[], hi: n
 
 /** Finds slider values that give `photo` the look of `reference`. */
 export function solve(photo: Pic, reference: Pic, transfer: Partial<Transfer> = {}, extras: Partial<Config> = {}, ignore: string[] = []): { config: Config; report: Report } {
-  const w = { ...DEFAULT_TRANSFER, ...transfer }, src = sample(photo), ref = sample(reference), own = look(src), goal = look(ref), mono = isMono(ref)
+  const w = { ...DEFAULT_TRANSFER, ...transfer }, src = sample(photo), ref = sample(reference), own = look(photo.scene ? apply(neutral(), src, true) : src), goal = look(ref), mono = isMono(ref)
   // The target sits part way between the two photos: the weights say how much of each trait is the edit rather than the scene.
   const tone = own.tone.map((v, i) => v + w.tone * (goal.tone[i] - v)), tint = [w.shadows_tint, w.midtones_tint, w.highlights_tint]
   const cast = own.casts.map((c, z) => c.map((v, k) => (mono ? goal.casts[z][k] * Math.max(tint[z], 0.8) : v + tint[z] * (goal.casts[z][k] - v))))
@@ -531,7 +546,7 @@ export function solve(photo: Pic, reference: Pic, transfer: Partial<Transfer> = 
   const zw = own.share.map((s, z) => Math.sqrt(clip(Math.sqrt(s * Math.max(goal.share[z], 0.02)), 0.02, 1)))
   const rest = [...PARAMS.map(([, lo, hi]) => -(lo + hi) / (hi - lo)), ...Array(8).fill(0)], reg = [...PARAMS.map((p) => p[3]), 1, 1, 1, 1, 1, 1, 1.3, 1.6]
   const residual = (x: number[]) => {
-    const f = look(apply(toConfig(x, mono, {}), src))
+    const f = look(apply(toConfig(x, mono, {}), src, photo.scene))
     const out = f.tone.map((v, i) => (v - tone[i]) * 0.55)
     f.casts.forEach((c, z) => c.forEach((v, k) => out.push((v - cast[z][k]) * zw[z] * 1.5)))
     x.forEach((v, i) => out.push(reg[i] * (v - rest[i]) * 2.4))
@@ -543,7 +558,7 @@ export function solve(photo: Pic, reference: Pic, transfer: Partial<Transfer> = 
   const start = [...rest]; start[16] = start[17] = 0.03
   let cfg = toConfig(minimise(residual, start, lo, hi), mono, extras)
   if (!mono && w.colour_bands > 0) { // colours present in both pictures: nudge hue and strength
-    const now = bandStats(apply(cfg, src)), want = bandStats(ref), hsl = structuredClone(cfg.hsl)
+    const now = bandStats(apply(cfg, src, photo.scene)), want = bandStats(ref), hsl = structuredClone(cfg.hsl)
     BANDS.forEach(([n], i) => {
       if (ignore.includes(n) || Math.min(now[i].share, want[i].share) < 0.04) return
       const dh = ((want[i].hue - now[i].hue + 540) % 360) - 180
@@ -551,10 +566,10 @@ export function solve(photo: Pic, reference: Pic, transfer: Partial<Transfer> = 
       hsl[n].saturation = clip(Math.log(want[i].chroma / now[i].chroma) * 100 * w.colour_bands, -45, 45)
     })
     const trial = { ...cfg, hsl }
-    if (distance(look(apply(trial, src)), goal) <= distance(look(apply(cfg, src)), goal) + 0.3) cfg = trial
+    if (distance(look(apply(trial, src, photo.scene)), goal) <= distance(look(apply(cfg, src, photo.scene)), goal) + 0.3) cfg = trial
   }
   cfg = tidy(cfg)
-  const done = look(apply(cfg, src)), before = distance(own, goal), after = distance(done, goal), r1 = (v: number) => Math.round(v * 10) / 10
+  const done = look(apply(cfg, src, photo.scene)), before = distance(own, goal), after = distance(done, goal), r1 = (v: number) => Math.round(v * 10) / 10
   return { config: cfg, report: { distance_before: r1(before), distance_after: r1(after), closer_pct: before > 0.5 ? Math.round(Math.max(0, 1 - after / before) * 100) : 0, explanations: explain(cfg, own, goal, done, mono), differences: differ(done, goal, mono) } }
 }
 

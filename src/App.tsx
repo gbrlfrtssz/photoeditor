@@ -6,6 +6,7 @@ import { Strip, recipeLooks, type Look } from './Looks'
 import { AnalysisPanel, ReferencePanel } from './Panels'
 import Recipes, { RecipePanel } from './Recipes'
 import { filmName, recipeConfig, RECIPES, SIMS, type Recipe } from './recipeData'
+import RawSwitch, { useRaw } from './RawSwitch'
 import References from './References'
 import { analyse as askAnalysis, downloadsReady, extras, readStyle } from './claude'
 import { run } from './engineClient'
@@ -47,6 +48,10 @@ export default function App() {
   const [dock, setDock] = useState<number | null>(null), [dragging, setDragging] = useState(false)
   const [zoom, setZoom] = useState<Zoom>(FIT), [hand, setHand] = useState(false), [peek, setPeek] = useState(false)
   const [help, setHelp] = useState(false), [toast, setToast] = useState<{ n: number; text: string } | null>(null)
+  // A film swap that comes with RAW or JPEG is not an edit, so the undo steps follow it.
+  const remap = useRef<(f: (e: Record<string, Config>) => Record<string, Config>) => void>(() => {})
+  const refilmed = useCallback((f: (e: Record<string, Config>) => Record<string, Config>) => { remap.current(f); setEdits(f) }, [])
+  const raw = useRaw(setPhoto, refilmed)
   const input = useRef<HTMLInputElement>(null)
   const current = useRef<string | null>(null)
   const keepPicking = useRef(false)
@@ -84,18 +89,22 @@ export default function App() {
     setUploading(true)
     setErrors((e) => ({ ...e, upload: '' }))
     try {
-      const [exif, r] = await (async () => { const pic = raf ? await rafJpeg(file) : file; return Promise.all([readExif(pic), run<{ width: number; height: number; measured: Measured; blob: Blob }>('load', { file: pic })]) })()
+      const pic = raf ? await rafJpeg(file) : file
+      raw.cancel()
+      const [exif, r] = await Promise.all([readExif(pic), run<{ width: number; height: number; measured: Measured; blob: Blob }>('load', { file: pic })])
       if (photo) URL.revokeObjectURL(photo.url)
       const p: Photo = { id: crypto.randomUUID(), name: file.name || 'photo.png', format: raf ? 'RAF' : file.type.split('/')[1].toUpperCase(), raf, bytes: file.size, exif: exif.info, segment: exif.segment, film: exif.film, ...r, url: URL.createObjectURL(r.blob) }
       clearWork()
       current.current = p.id
       setPhoto(p)
+      if (raf) raw.start(file, pic, p); else raw.stop()
       analyse(p)
     } catch (e) { setErrors((x) => ({ ...x, upload: (e as Error).message })) } finally { setUploading(false) }
   }
   function removePhoto() {
     if (photo) URL.revokeObjectURL(photo.url)
     current.current = null
+    raw.stop()
     setPhoto(null)
     clearWork()
   }
@@ -177,6 +186,7 @@ export default function App() {
     setEdits(s.edits); setActive(known ? s.active : NONE)
     if (known && refs.some((r) => r.id === s.active)) setRefId(s.active)
   })
+  remap.current = history.remap
   const undo = () => history.undo() && say('Undone'), redo = () => history.redo() && say('Redone')
   const looks = useMemo<Look[]>(() => photo ? [
     { id: NONE, name: 'My own edit', group: 'Start', src: !edits[NONE] || same(edits[NONE], blank) ? photo.url : active === NONE ? edited : undefined, thumbKey: JSON.stringify(edits[NONE]), config: () => edits[NONE] },
@@ -310,7 +320,7 @@ export default function App() {
         </aside>
 
         <main className="flex min-h-0 min-w-0 flex-1 flex-col">
-          {main === 'recipes' ? <Recipes key={photo.id} photo={photo.id} film={photo.film} active={active} onPick={applyRecipe} onShow={() => setMain('photo')} /> : main === 'references' ? (
+          {main === 'recipes' ? <Recipes key={photo.id} photo={photo.url} film={photo.film} active={active} onPick={applyRecipe} onShow={() => setMain('photo')} /> : main === 'references' ? (
             <References keep={keepPicking} onShow={(id) => { open(id); setTab('reference') }} refs={refs} done={directions.map((d) => d.reference_id)} queries={analysis?.search_queries ?? []} thinking={!!busy.analysis} error={errors.refs ?? ''} working={creating} selected={refId}
               onAdd={addRefs} onOpen={(id) => { setRefId(id); if (recipe) setActive(NONE); setTab('reference') }} onRemove={dropRef} onCreate={() => create(refs.filter((r) => !directions.some((d) => d.reference_id === r.id)).slice(0, 3))} />
           ) : <>
@@ -326,6 +336,7 @@ export default function App() {
                 <IconButton icon={focus ? 'exit' : 'focus'} label={focus ? 'Leave focus view' : 'Focus view'} keys="F" onClick={() => enterFocus(!focus)} />
               </div>
             </div>
+            <div className="shrink-0 border-t border-line bg-panel px-2 py-1 empty:hidden"><RawSwitch raw={raw} /></div>
             {renderError && <div className="bg-stage px-4 py-2"><Notice bad>{renderError}</Notice></div>}
             <div className="min-h-0 flex-1 bg-stage p-3 max-sm:p-1.5 lg:p-5"><Stage photo={photo} reference={reference} referenceSrc={reference?.url ?? ''} view={peek && view !== 'side' ? 'original' : view} original={original} edited={edited} layer={layer} zoom={zoom} onZoom={setZoom} hand={hand} toast={toast} /></div>
             <Strip photo={photo} looks={looks} active={active} fresh={untouched && !directions.length} busy={creating} onPick={pick} onAll={() => setMain('recipes')} />
