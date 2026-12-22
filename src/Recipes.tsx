@@ -28,7 +28,7 @@ function Card({ recipe: r, film, on, onPick }: { recipe: Recipe; film: string | 
   )
 }
 
-export default function Recipes({ film, active, onPick, onShow }: { film: string | null; active: string; onPick: (r: Recipe) => void; onShow: () => void }) {
+export default function Recipes({ version, film, active, onPick, onShow }: { version: string; film: string | null; active: string; onPick: (r: Recipe) => void; onShow: () => void }) {
   const [find, setFind] = useState('')
   const all = [...RECIPES, ...SIMS].filter((r) => `${r.name} ${filmName(r.film)}`.toLowerCase().includes(find.trim().toLowerCase()))
   const chosen = active.startsWith('r:') ? active.slice(2) : ''
@@ -42,7 +42,7 @@ export default function Recipes({ film, active, onPick, onShow }: { film: string
         {[...new Set(all.map((r) => r.group))].map((g) => (
           <section key={g} className="mt-6">
             <h3 className="mb-2 text-lg font-semibold">{g}</h3>
-            <div className="grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-3 2xl:grid-cols-4">{all.filter((r) => r.group === g).map((r) => <Card key={r.name} recipe={r} film={film} on={r.name === chosen} onPick={() => onPick(r)} />)}</div>
+            <div className="grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-3 2xl:grid-cols-4">{all.filter((r) => r.group === g).map((r) => <Card key={r.name + version} recipe={r} film={film} on={r.name === chosen} onPick={() => onPick(r)} />)}</div>
           </section>
         ))}
         {!all.length && <p className="mt-6">No recipe matches “{find}”.</p>}

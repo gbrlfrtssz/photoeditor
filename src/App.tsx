@@ -4,6 +4,7 @@ import { neutral, same } from './config'
 import { AnalysisPanel, ReferencePanel } from './Panels'
 import Recipes, { RecipePanel } from './Recipes'
 import { filmName, recipeConfig, RECIPES, SIMS, type Recipe } from './recipeData'
+import RawSwitch, { useRaw } from './RawSwitch'
 import References from './References'
 import { analyse as askAnalysis, downloadsReady, extras, readStyle } from './claude'
 import { run } from './engineClient'
@@ -37,6 +38,7 @@ export default function App() {
   const [maskId, setMaskId] = useState<string | null>(null)
   const [showMask, setShowMask] = useState(true)
   const [brush, setBrush] = useState<Brush>({ on: false, size: 0.06, feather: 60, erase: false })
+  const raw = useRaw(setPhoto, setEdits)
   const input = useRef<HTMLInputElement>(null)
   const current = useRef<string | null>(null)
 
@@ -73,18 +75,22 @@ export default function App() {
     setUploading(true)
     setErrors((e) => ({ ...e, upload: '' }))
     try {
-      const [exif, r] = await (async () => { const pic = raf ? await rafJpeg(file) : file; return Promise.all([readExif(pic), run<{ width: number; height: number; measured: Measured; blob: Blob }>('load', { file: pic })]) })()
+      const pic = raf ? await rafJpeg(file) : file
+      raw.cancel()
+      const [exif, r] = await Promise.all([readExif(pic), run<{ width: number; height: number; measured: Measured; blob: Blob }>('load', { file: pic })])
       if (photo) URL.revokeObjectURL(photo.url)
       const p: Photo = { id: crypto.randomUUID(), name: file.name || 'photo.png', format: raf ? 'RAF' : file.type.split('/')[1].toUpperCase(), raf, bytes: file.size, exif: exif.info, segment: exif.segment, film: exif.film, ...r, url: URL.createObjectURL(r.blob) }
       clearWork()
       current.current = p.id
       setPhoto(p)
+      if (raf) raw.start(file, pic, p); else raw.stop()
       analyse(p)
     } catch (e) { setErrors((x) => ({ ...x, upload: (e as Error).message })) } finally { setUploading(false) }
   }
   function removePhoto() {
     if (photo) URL.revokeObjectURL(photo.url)
     current.current = null
+    raw.stop()
     setPhoto(null)
     clearWork()
   }
@@ -201,7 +207,7 @@ export default function App() {
       </aside>
 
       <main className="flex h-[70vh] min-h-0 min-w-0 flex-col lg:h-full">
-        {main === 'recipes' ? <Recipes key={photo.id} film={photo.film} active={active} onPick={applyRecipe} onShow={() => setMain('photo')} /> : main === 'references' ? (
+        {main === 'recipes' ? <Recipes key={photo.id} version={photo.url} film={photo.film} active={active} onPick={applyRecipe} onShow={() => setMain('photo')} /> : main === 'references' ? (
           <References refs={refs} done={directions.map((d) => d.reference_id)} queries={analysis?.search_queries ?? []} thinking={!!busy.analysis} error={errors.refs ?? ''} working={creating} selected={refId}
             onAdd={addRefs} onOpen={(id) => { setRefId(id); if (recipe) setActive(NONE); setTab('reference') }} onRemove={dropRef} onCreate={() => create(refs.filter((r) => !directions.some((d) => d.reference_id === r.id)).slice(0, 3))} />
         ) : <>
@@ -209,6 +215,7 @@ export default function App() {
             <div className="flex gap-1" role="group" aria-label="View">{VIEWS.map(([v, n]) => <button key={v} aria-pressed={view === v} onClick={() => setView(v)} className={`rounded-md px-3 py-1.5 ${view === v ? 'bg-raised' : 'text-dim hover:text-ink'}`}>{n}</button>)}</div>
             <button className="btn-main" aria-expanded={exporting} onClick={() => setExporting(!exporting)}>Export</button>
           </div>
+          <div className="px-4 pb-2 empty:hidden"><RawSwitch raw={raw} /></div>
           {exporting && <ExportBar photo={photo} config={cfg} label={proposal ? label(proposal) : recipe?.name ?? ''} untouched={untouched} />}
           {renderError && <div className="px-4 pb-2"><Notice bad>{renderError}</Notice></div>}
           <div className="min-h-0 flex-1 px-4 pb-4"><Stage photo={photo} reference={reference} referenceSrc={reference?.url ?? ''} view={view} original={original} edited={edited}

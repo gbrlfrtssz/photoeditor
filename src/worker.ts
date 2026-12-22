@@ -1,7 +1,16 @@
 import { maskAlpha, measure, pick, render, resize, solve, type Pic } from './engine'
+import { seen } from './scene'
 import type { Config, Mask } from './types'
 
-let full: Pic | null = null, preview: Pic | null = null, small: Pic | null = null
+// `full` and `preview` are what is being edited: the camera's picture, or the light from the sensor of a RAW. `view` is the unedited preview as seen on screen.
+type Source = { full: Pic; preview: Pic; view: Pic }
+let full: Pic | null = null, preview: Pic | null = null, view: Pic | null = null, small: Pic | null = null
+let camera: Source | null = null, sensor: Source | null = null
+const source = (p: Pic): Source => { const s = resize(p, 1600); return { full: p, preview: s, view: seen(s) } }
+async function use(s: Source) {
+  ;({ full, preview, view } = s); small = null
+  return { width: full.width, height: full.height, measured: measure(view), blob: await encode(view, 'image/jpeg', 0.92) }
+}
 const refs = new Map<string, Pic>()
 
 async function decode(file: Blob, long = 0): Promise<Pic> {
@@ -24,9 +33,11 @@ async function encode(p: Pic, type: string, quality: number): Promise<Blob> {
 const ops = {
   async load({ file }: { file: Blob }) {
     const p = await decode(file)
-    full = p; preview = resize(p, 1600); small = null; refs.clear()
-    return { width: p.width, height: p.height, measured: measure(preview), blob: await encode(preview, 'image/jpeg', 0.92) }
+    sensor = null; refs.clear()
+    return use((camera = source(p)))
   },
+  async raw({ data, width, height }: { data: Uint16Array; width: number; height: number }) { return use((sensor = source({ data, width, height, scene: true }))) },
+  async source({ raw }: { raw: boolean }) { const s = raw ? sensor : camera; if (!s) throw new Error('That version of the photo is not loaded.'); return use(s) },
   async reference({ file, id }: { file: Blob; id: string }) {
     const p = await decode(file, 1600)
     if (Math.min(p.width, p.height) < 90) throw new Error('This picture is too small to study. Open it at full size and copy it again.')
@@ -37,11 +48,11 @@ const ops = {
   async render({ config, size }: { config: Config; size: number }) { return encode(render(resize(preview!, size), config), 'image/jpeg', 0.92) },
   async thumb({ config }: { config: Config }) { small ??= resize(preview!, 300); return encode(render(small, { ...config, grain: 0 }), 'image/jpeg', 0.85) },
   async mask({ mask }: { mask: Mask }) {
-    const s = resize(preview!, 900), a = maskAlpha(s, mask), d = new ImageData(s.width, s.height)
+    const s = resize(view!, 900), a = maskAlpha(s, mask), d = new ImageData(s.width, s.height)
     for (let i = 0, q = 0; i < a.length; i++, q += 4) { d.data[q] = 255; d.data[q + 1] = 70; d.data[q + 2] = 60; d.data[q + 3] = a[i] * 150 }
     return createImageBitmap(d)
   },
-  async pick({ x, y }: { x: number; y: number }) { return pick(preview!, x, y) },
+  async pick({ x, y }: { x: number; y: number }) { return pick(view!, x, y) },
   async solve({ id, transfer, extras, ignore }: { id: string; transfer?: object; extras?: object; ignore?: string[] }) { return solve(preview!, refs.get(id)!, transfer, extras, ignore) },
   async export({ config, type, quality }: { config: Config; type: string; quality: number }) { return encode(render(full!, config), type, quality) },
 }
