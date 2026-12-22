@@ -39,6 +39,7 @@ export default function App() {
   const [brush, setBrush] = useState<Brush>({ on: false, size: 0.06, feather: 60, erase: false })
   const input = useRef<HTMLInputElement>(null)
   const current = useRef<string | null>(null)
+  const keepPicking = useRef(false)
 
   const config = edits[active] ?? neutral()
   const [blank] = useState(neutral)
@@ -128,7 +129,7 @@ export default function App() {
       }, (d) => {
         setDirections((x) => [...x.filter((y) => y.reference_id !== r.id), d])
         setEdits((x) => ({ ...x, [r.id]: { ...d.config, masks: x[r.id]?.masks ?? x[active]?.masks ?? [] } }))
-        if (first) { setActive(r.id); setRefId(r.id); setMain('photo'); first = false }
+        if (first) { setActive(r.id); setRefId(r.id); if (!keepPicking.current) setMain('photo'); first = false }
       })
       if (current.current !== photo.id) return
     }
@@ -153,7 +154,7 @@ export default function App() {
   const dropProps = {
     onDragOver: (e: DragEvent) => { e.preventDefault(); setOver(true) },
     onDragLeave: (e: DragEvent) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(false) },
-    onDrop: (e: DragEvent) => { e.preventDefault(); setOver(false); const f = [...e.dataTransfer.files]; if (photo && main === 'references') addRefs(f); else load(f[0]) },
+    onDrop: (e: DragEvent) => { e.preventDefault(); setOver(false); if (!photo || main !== 'references') load(e.dataTransfer.files[0]) /* References takes its own drops */ },
   }
   const creating = Object.entries(busy).some(([k, v]) => k.startsWith('dir-') && v)
   const label = (d: Direction) => d.reading?.style_label || 'Measured match'
@@ -202,8 +203,8 @@ export default function App() {
 
       <main className="flex h-[70vh] min-h-0 min-w-0 flex-col lg:h-full">
         {main === 'recipes' ? <Recipes key={photo.id} film={photo.film} active={active} onPick={applyRecipe} onShow={() => setMain('photo')} /> : main === 'references' ? (
-          <References refs={refs} done={directions.map((d) => d.reference_id)} queries={analysis?.search_queries ?? []} thinking={!!busy.analysis} error={errors.refs ?? ''} working={creating} selected={refId}
-            onAdd={addRefs} onOpen={(id) => { setRefId(id); if (recipe) setActive(NONE); setTab('reference') }} onRemove={dropRef} onCreate={() => create(refs.filter((r) => !directions.some((d) => d.reference_id === r.id)).slice(0, 3))} />
+          <References refs={refs} done={directions.map((d) => d.reference_id)} queries={analysis?.search_queries ?? []} thinking={!!busy.analysis} error={errors.refs ?? ''} working={creating} selected={refId} keep={keepPicking}
+            onShow={(id) => { open(id); setTab('reference') }} onAdd={addRefs} onOpen={(id) => { setRefId(id); if (recipe) setActive(NONE); setTab('reference') }} onRemove={dropRef} onCreate={() => create(refs.filter((r) => !directions.some((d) => d.reference_id === r.id)).slice(0, 3))} />
         ) : <>
           <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
             <div className="flex gap-1" role="group" aria-label="View">{VIEWS.map(([v, n]) => <button key={v} aria-pressed={view === v} onClick={() => setView(v)} className={`rounded-md px-3 py-1.5 ${view === v ? 'bg-raised' : 'text-dim hover:text-ink'}`}>{n}</button>)}</div>
