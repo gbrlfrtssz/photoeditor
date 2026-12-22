@@ -1,48 +1,35 @@
-import { useEffect, useRef, useState } from 'react'
-import { run } from './engineClient'
+import { useState } from 'react'
+import { Frame } from './Looks'
 import { Notice, Section } from './ui'
 import { filmName, recipeConfig, RECIPES, SIMS, type Recipe } from './recipeData'
 
 const sg = (v: number) => (v > 0 ? '+' : '') + v
 const NOT_ON_IV = ['nostalgic-neg', 'reala-ace']
 
-/** The recipe on the person's own photo, rendered only once the card scrolls into view. */
-function Card({ recipe: r, film, on, onPick }: { recipe: Recipe; film: string | null; on: boolean; onPick: () => void }) {
-  const box = useRef<HTMLButtonElement>(null), [src, setSrc] = useState('')
-  useEffect(() => {
-    let gone = false, url = ''
-    const io = new IntersectionObserver((e) => {
-      if (!e[0].isIntersecting) return
-      io.disconnect()
-      run<Blob>('thumb', { config: recipeConfig(r, film) }).then((b) => { if (!gone) setSrc((url = URL.createObjectURL(b))) }).catch(() => {})
-    }, { rootMargin: '200px' })
-    io.observe(box.current!)
-    return () => { gone = true; io.disconnect(); if (url) URL.revokeObjectURL(url) }
-  }, [])
-  return (
-    <button ref={box} className="block w-full text-left" aria-pressed={on} onClick={onPick}>
-      <span className={`block aspect-[3/2] overflow-hidden rounded-sm bg-panel ${on ? 'outline-2 outline-offset-2 outline-powder' : ''}`}>{src && <img src={src} alt="" className="size-full object-cover" />}</span>
-      <span className="mt-1.5 block font-semibold">{r.name}</span>
-      {r.url && <span className="block text-dim">{filmName(r.film)}</span>}
-    </button>
-  )
-}
+const Card = ({ recipe: r, photo, film, on, onPick }: { recipe: Recipe; photo: string; film: string | null; on: boolean; onPick: () => void }) => (
+  <button className="block w-full text-left" aria-pressed={on} onClick={onPick}>
+    <Frame photo={photo} id={'r:' + r.name} config={() => recipeConfig(r, film)} on={on} />
+    <span className="mt-2 block truncate font-semibold">{r.name}</span>
+    {r.url && <span className="narrow block truncate text-dim">{filmName(r.film)}</span>}
+  </button>
+)
 
-export default function Recipes({ film, active, onPick, onShow }: { film: string | null; active: string; onPick: (r: Recipe) => void; onShow: () => void }) {
+export default function Recipes({ photo, film, active, onPick, onShow }: { photo: string; film: string | null; active: string; onPick: (r: Recipe) => void; onShow: () => void }) {
   const [find, setFind] = useState('')
   const all = [...RECIPES, ...SIMS].filter((r) => `${r.name} ${filmName(r.film)}`.toLowerCase().includes(find.trim().toLowerCase()))
   const chosen = active.startsWith('r:') ? active.slice(2) : ''
   return (
-    <div className="flex h-full flex-col">
+    <div className="rise flex h-full flex-col">
       <div className="flex-1 overflow-y-auto p-4 lg:p-6">
-        <h2 className="text-xl font-semibold">Film recipes</h2>
-        <p className="text-dim">Shown on your photo. Choose one to apply it.</p>
+        <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+          <div><h2 className="text-xl font-semibold">Film recipes</h2><p className="text-dim">Shown on your photo. Choose one to apply it.</p></div>
+          <input id="find-recipe" type="search" className="field max-w-xs" aria-label="Find a recipe" placeholder="Find a recipe, such as Portra" value={find} onChange={(e) => setFind(e.target.value)} />
+        </div>
         {film && film !== 'provia' && <div className="mt-3"><Notice>This photo was shot in {filmName(film)}. Recipes that use {filmName(film)} fit it directly. The others were matched to Provia photos, so here they stack on top of the look already in the picture and can come out stronger.</Notice></div>}
-        <input id="find-recipe" type="search" className="field mt-3 max-w-sm" aria-label="Find a recipe" placeholder="Find a recipe, such as Portra" value={find} onChange={(e) => setFind(e.target.value)} />
         {[...new Set(all.map((r) => r.group))].map((g) => (
           <section key={g} className="mt-6">
             <h3 className="mb-2 text-lg font-semibold">{g}</h3>
-            <div className="grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-3 2xl:grid-cols-4">{all.filter((r) => r.group === g).map((r) => <Card key={r.name} recipe={r} film={film} on={r.name === chosen} onPick={() => onPick(r)} />)}</div>
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(148px,1fr))] gap-x-3 gap-y-5 min-[112.5rem]:grid-cols-[repeat(auto-fill,minmax(210px,1fr))]">{all.filter((r) => r.group === g).map((r) => <Card key={r.name} recipe={r} photo={photo} film={film} on={r.name === chosen} onPick={() => onPick(r)} />)}</div>
           </section>
         ))}
         {!all.length && <p className="mt-6">No recipe matches “{find}”.</p>}

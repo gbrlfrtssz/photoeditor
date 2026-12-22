@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type PointerEvent } from 'react'
 import Adjust from './Adjust'
+import { Icon, IconButton, Pencil, Segments, Shortcuts } from './chrome'
 import { neutral, same } from './config'
+import { Strip, recipeLooks, type Look } from './Looks'
 import { AnalysisPanel, ReferencePanel } from './Panels'
 import Recipes, { RecipePanel } from './Recipes'
 import { filmName, recipeConfig, RECIPES, SIMS, type Recipe } from './recipeData'
@@ -9,8 +11,11 @@ import { analyse as askAnalysis, downloadsReady, extras, readStyle } from './cla
 import { run } from './engineClient'
 import { isRaf, rafJpeg, readExif, withExif } from './exif'
 import { MaskLayer, MaskPanel, type Brush } from './Masks'
-import Stage, { useEdited, type View } from './Stage'
+import Scope, { usePixels } from './Scope'
+import Stage, { FIT, useEdited, zoomBy, type View, type Zoom } from './Stage'
 import { Busy, Notice } from './ui'
+import { useHistory } from './useHistory'
+import VideoPreview from './VideoPreview'
 import type { Analysis, Config, Direction, Mask, Measured, Photo, Reading, Reference, Report } from './types'
 
 type Tab = 'analysis' | 'reference' | 'adjust' | 'masks'
@@ -37,6 +42,11 @@ export default function App() {
   const [maskId, setMaskId] = useState<string | null>(null)
   const [showMask, setShowMask] = useState(true)
   const [brush, setBrush] = useState<Brush>({ on: false, size: 0.06, feather: 60, erase: false })
+  const [space, setSpace] = useState<'photo' | 'video'>('photo')
+  const [left, setLeft] = useState(true), [right, setRight] = useState(true), [focus, setFocus] = useState(false), [scope, setScope] = useState(() => innerWidth >= 640)
+  const [dock, setDock] = useState<number | null>(null), [dragging, setDragging] = useState(false)
+  const [zoom, setZoom] = useState<Zoom>(FIT), [hand, setHand] = useState(false), [peek, setPeek] = useState(false)
+  const [help, setHelp] = useState(false), [toast, setToast] = useState<{ n: number; text: string } | null>(null)
   const input = useRef<HTMLInputElement>(null)
   const current = useRef<string | null>(null)
 
@@ -135,11 +145,11 @@ export default function App() {
   }
   const mask = cfg.masks.find((m) => m.id === maskId) ?? null
   const setMask = (m: Mask) => setEdits((e) => { const c = e[active] ?? neutral(); return { ...e, [active]: { ...c, masks: c.masks.map((x) => (x.id === m.id ? m : x)) } } })
-  function applyRecipe(r: Recipe) {
+  function applyRecipe(r: Recipe, stay?: boolean) {
     if (!photo) return
     const key = 'r:' + r.name
     setEdits((e) => { const keep = Object.fromEntries(Object.entries(e).filter(([k]) => !k.startsWith('r:') || k === active)); return { ...keep, [key]: { ...recipeConfig(r, photo.film), masks: e[active]?.masks ?? [] } } })
-    setActive(key); setTab('reference')
+    setActive(key); if (!stay) setTab('reference')
   }
   const pasted = useRef<(f: File[]) => void>(() => {})
   pasted.current = (f) => (photo ? addRefs(f) : load(f[0]))
@@ -153,82 +163,220 @@ export default function App() {
   const dropProps = {
     onDragOver: (e: DragEvent) => { e.preventDefault(); setOver(true) },
     onDragLeave: (e: DragEvent) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(false) },
-    onDrop: (e: DragEvent) => { e.preventDefault(); setOver(false); const f = [...e.dataTransfer.files]; if (photo && main === 'references') addRefs(f); else load(f[0]) },
+    onDrop: (e: DragEvent) => { e.preventDefault(); setOver(false); const f = [...e.dataTransfer.files]; setSpace('photo'); if (space === 'photo' && photo && main === 'references') addRefs(f); else load(f[0]) },
   }
   const creating = Object.entries(busy).some(([k, v]) => k.startsWith('dir-') && v)
   const label = (d: Direction) => d.reading?.style_label || 'Measured match'
   const file = <input ref={input} type="file" accept=".raf,.RAF,.jpg,.jpeg,.png,.webp" className="hidden" aria-label="Choose a photo" onChange={(e) => { load(e.target.files?.[0]); e.target.value = '' }} />
 
-  if (!photo) return (
-    <main className="flex h-full flex-col p-4" {...dropProps}>
-      {file}
-      <button onClick={() => input.current?.click()} disabled={uploading} className={`flex flex-1 flex-col items-center justify-center rounded-lg border px-6 text-center transition-colors ${over ? 'border-powder bg-panel' : 'border-line hover:bg-panel'}`}>
-        <span className="text-3xl font-semibold tracking-tight">{uploading ? 'Opening your photo…' : 'Drop a photo here'}</span>
-        <span className="mt-2 max-w-md text-dim">or click to choose one, or paste it. Fujifilm RAF, JPG, PNG or WebP. Your file stays in this browser; a smaller copy goes to Claude for the analysis.</span>
-      </button>
-      {errors.upload && <div className="mt-4"><Notice bad>{errors.upload}</Notice></div>}
-    </main>
+  // Undo, looks, scopes and shortcuts
+  const say = (text: string) => setToast((t) => ({ n: (t?.n ?? 0) + 1, text }))
+  const history = useHistory(photo?.id ?? '', { edits, active }, (s) => {
+    const known = s.active === NONE || s.active.startsWith('r:') || refs.some((r) => r.id === s.active)
+    setEdits(s.edits); setActive(known ? s.active : NONE)
+    if (known && refs.some((r) => r.id === s.active)) setRefId(s.active)
+  })
+  const undo = () => history.undo() && say('Undone'), redo = () => history.redo() && say('Redone')
+  const looks = useMemo<Look[]>(() => photo ? [
+    { id: NONE, name: 'My own edit', group: 'Start', src: !edits[NONE] || same(edits[NONE], blank) ? photo.url : active === NONE ? edited : undefined, thumbKey: JSON.stringify(edits[NONE]), config: () => edits[NONE] },
+    ...directions.map((d) => ({ id: d.reference_id, name: d.reading?.style_label || 'Measured match', group: 'References', config: () => ({ ...d.config, masks: [] }) })),
+    ...recipeLooks(photo.film)] : [], [photo, directions, edits[NONE], active, active === NONE && edited])
+  const pick = (l: Look) => {
+    const stay = tab === 'adjust' || tab === 'masks'
+    if (l.recipe) applyRecipe(l.recipe, stay)
+    else { open(l.id); if (!stay) setTab(l.id === NONE ? 'analysis' : 'reference') }
+    setMain('photo')
+    if (view === 'original') setView('edited')
+    say(l.name)
+  }
+  const before = usePixels(photo && scope && space === 'photo' ? original : ''), after = usePixels(photo && scope && space === 'photo' && !untouched ? edited : '')
+  const pixels = untouched ? before : after ?? before
+  const enterFocus = (on: boolean) => {
+    setFocus(on)
+    // The browser may refuse full screen inside a frame. The focus view works without it.
+    try { if (on) document.documentElement.requestFullscreen?.().catch(() => {}); else if (document.fullscreenElement) document.exitFullscreen().catch(() => {}) } catch { /* not available */ }
+  }
+  useEffect(() => { const on = () => { if (!document.fullscreenElement) setFocus(false) }; document.addEventListener('fullscreenchange', on); return () => document.removeEventListener('fullscreenchange', on) }, [])
+  useEffect(() => { setZoom(FIT); setHand(false) }, [photo?.id])
+  const showTab = (t: Tab) => { setTab(t); if (t === 'adjust' || t === 'masks') setMain('photo'); if (t === 'masks') setView('edited') }
+
+  const keys = useRef<(e: KeyboardEvent) => void>(() => {})
+  keys.current = (e) => {
+    const t = e.target as HTMLElement
+    if (document.querySelector('dialog[open]') || t.closest?.('input:not([type=range]):not([type=checkbox]):not([type=radio]),textarea,[contenteditable]')) return
+    const k = e.key.toLowerCase(), used = () => e.preventDefault()
+    if (e.key === 'Escape') { setExporting(false); if (focus) enterFocus(false); return }
+    if (k === '?') { used(); return setHelp(true) }
+    if (!photo || space !== 'photo') return
+    if ((e.ctrlKey || e.metaKey) && !e.altKey) { if (k === 'z') { used(); if (e.shiftKey) redo(); else undo() } else if (k === 'y') { used(); redo() } return }
+    if (e.altKey || t.closest?.('select')) return
+    if (k === 'b' && !e.repeat) setPeek(true)
+    else if (k === '[') setLeft(!left)
+    else if (k === ']') setRight(!right)
+    else if (main !== 'photo') return
+    else if ('1234'.includes(k)) setView(VIEWS[Number(k) - 1][0])
+    else if (k === 'j' || k === 'k') { const i = looks.findIndex((l) => l.id === active), l = looks[i + (k === 'j' ? -1 : 1)]; if (l) pick(l) }
+    else if (k === '+' || k === '=') zoomBy(1.4)
+    else if (k === '-') zoomBy(1 / 1.4)
+    else if (k === '0') setZoom(FIT)
+    else if (k === 'h') setHand(!hand)
+    else if (k === 'f') enterFocus(!focus)
+  }
+  useEffect(() => {
+    const down = (e: KeyboardEvent) => keys.current(e), up = (e: KeyboardEvent) => { if (e.key.toLowerCase() === 'b') setPeek(false) }, off = () => setPeek(false)
+    addEventListener('keydown', down); addEventListener('keyup', up); addEventListener('blur', off)
+    return () => { removeEventListener('keydown', down); removeEventListener('keyup', up); removeEventListener('blur', off) }
+  }, [])
+
+  useEffect(() => {
+    if (!exporting) return
+    const away = (e: Event) => { if (!(e.target as HTMLElement).closest?.('[data-export]')) setExporting(false) }
+    addEventListener('pointerdown', away)
+    return () => removeEventListener('pointerdown', away)
+  }, [exporting])
+
+  const grow = (w: number) => setDock(Math.round(Math.min(innerWidth * 0.55, Math.max(320, w))))
+  const grip = {
+    onPointerDown: (e: PointerEvent) => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); setDragging(true) },
+    onPointerMove: (e: PointerEvent) => { if (dragging) grow(e.currentTarget.parentElement!.getBoundingClientRect().right - e.clientX) },
+    onPointerUp: () => setDragging(false), onPointerCancel: () => setDragging(false), onDoubleClick: () => setDock(null),
+  }
+
+  const bottom = !focus && (
+    <footer className="flex h-11 shrink-0 items-center border-t border-line bg-raven px-2">
+      <span className="flex-1" />
+      <nav aria-label="Workspace" className="flex h-full">
+        {([['photo', 'Photo'], ['video', 'Video']] as const).map(([v, n]) => <button key={v} aria-current={space === v ? 'page' : undefined} onClick={() => { setSpace(v); setExporting(false) }} className={`relative flex items-center gap-2 px-5 transition-colors focus-visible:outline-offset-[-2px] ${space === v ? 'text-powder' : 'text-dim hover:text-ink'}`}><Icon name={v} />{n}{v === 'video' && <span className="narrow text-dim">preview</span>}{space === v && <span className="absolute inset-x-3 top-0 h-0.5 bg-powder" />}</button>)}
+      </nav>
+      <span className="flex flex-1 justify-end"><IconButton icon="keys" label="Keyboard shortcuts" keys="?" onClick={() => setHelp(true)} /></span>
+    </footer>
   )
+  const dropping = over && photo && space === 'photo' && <div className="pointer-events-none fixed inset-0 z-50 grid place-items-center bg-black/60"><p className="rounded-lg border border-powder bg-panel px-6 py-4 text-lg font-semibold">{main === 'references' ? 'Drop to add a reference' : 'Drop to open this photo instead'}</p></div>
+  const dialog = help && <Shortcuts onClose={() => setHelp(false)} />
 
-  const nav = (on: boolean) => `flex w-full items-center justify-between gap-2 rounded-md px-3 py-2 text-left ${on ? 'bg-raised' : 'hover:bg-raised/60'}`
+  if (space === 'video') return <div className="shell" {...dropProps}>{file}<VideoPreview photo={photo} />{bottom}{dialog}</div>
+  if (!photo) return <div className="shell" {...dropProps}>{file}<Start over={over} uploading={uploading} error={errors.upload} onOpen={() => input.current?.click()} />{bottom}{dialog}</div>
+
+  const nav = (on: boolean) => `flex w-full items-center justify-between gap-2 rounded-[5px] px-3 py-2 text-left transition-colors max-lg:justify-center max-lg:rounded-none max-lg:border-b-2 max-lg:px-1 max-lg:text-[13px] max-lg:[font-stretch:84%] ${on ? 'bg-raised text-powder max-lg:border-powder max-lg:bg-transparent' : 'hover:bg-raised/60 max-lg:border-transparent'}`
+  const replace = <><button className="link" disabled={uploading} onClick={() => input.current?.click()}>{uploading ? 'Opening…' : 'Replace'}</button><button className="link" onClick={removePhoto}>Remove</button></>
+  const layer = tab === 'masks' && view === 'edited' && mask && !peek ? <MaskLayer key={mask.id} mask={mask} ratio={photo.width / photo.height} show={showMask} brush={brush} onChange={setMask} onDraw={() => setShowMask(true)} /> : undefined
+  const tabs: [Tab, string][] = [['analysis', 'Analysis'], ['reference', recipe ? 'Recipe' : 'Reference'], ['adjust', 'Adjust'], ['masks', 'Masks']]
+  const gallery = main !== 'photo', atStart = recipe ? same({ ...cfg, masks: [] }, recipeConfig(recipe, photo.film)) : !!proposal && same({ ...cfg, masks: [] }, proposal.config)
   return (
-    <div className="flex min-h-full flex-col lg:grid lg:h-full lg:grid-cols-[220px_minmax(0,1fr)_350px]" {...dropProps}>
+    <div className="shell" {...dropProps}>
       {file}
-      <aside className="border-line bg-panel p-3 lg:overflow-y-auto lg:border-r">
-        <div className="flex items-center gap-3 lg:block">
-          <button className="block shrink-0 overflow-hidden rounded-sm lg:w-full" onClick={() => setMain('photo')} aria-label="Show current photo"><img src={original} alt={photo.name} className="h-16 w-auto object-contain lg:h-auto lg:max-h-44 lg:w-full lg:object-cover" /></button>
-          <div className="min-w-0 lg:mt-2"><p className="truncate font-semibold" title={photo.name}>{photo.name}</p>
-            <div className="flex gap-3"><button className="link" disabled={uploading} onClick={() => input.current?.click()}>{uploading ? 'Opening…' : 'Replace'}</button><button className="link" onClick={removePhoto}>Remove</button></div></div>
-        </div>
-        {errors.upload && <div className="mt-3"><Notice bad>{errors.upload}</Notice></div>}
-        <nav className="mt-3 flex flex-wrap gap-1 lg:block lg:space-y-1" aria-label="Steps">
-          <div className="lg:w-full"><button className={nav(main === 'photo' && tab === 'analysis')} onClick={() => { setMain('photo'); setTab('analysis') }}>AI analysis<span className="text-dim">{busy.analysis ? 'Working' : analysis ? 'Ready' : ''}</span></button></div>
-          <div className="lg:w-full"><button className={nav(main === 'references')} onClick={() => setMain('references')}>Visual references<span className="text-dim">{refs.length || ''}</span></button></div>
-          <div className="lg:w-full"><button className={nav(main === 'recipes')} onClick={() => setMain('recipes')}>Film recipes<span className="text-dim">{RECIPES.length}</span></button></div>
-        </nav>
-        <h2 className="mt-4 px-3 text-dim">Editing directions</h2>
-        <div className="mt-1 flex flex-wrap gap-1 lg:block lg:space-y-1">
-          {directions.map((d, i) => (
-            <button key={d.reference_id} className={nav(active === d.reference_id && main === 'photo')} aria-pressed={active === d.reference_id} onClick={() => { open(d.reference_id); setTab('reference') }}>
-              <span className="flex min-w-0 items-center gap-2"><img src={refs.find((r) => r.id === d.reference_id)?.url} alt="" className="size-9 shrink-0 rounded-sm object-cover" /><span className="min-w-0"><span className="block truncate">{label(d)}</span><span className="block text-dim">Reference {'ABCDEFGHIJKLMNOPQR'[i]}</span></span></span>
-            </button>
-          ))}
-          {recipe && <button className={nav(main === 'photo' && tab !== 'analysis')} aria-pressed onClick={() => { setMain('photo'); setTab('reference') }}><span className="min-w-0"><span className="block truncate">{recipe.name}</span><span className="block text-dim">{recipe.url ? 'Film recipe' : 'Film simulation'}</span></span></button>}
-          <button className={nav(active === NONE && main === 'photo' && tab === 'adjust')} aria-pressed={active === NONE} onClick={() => { open(NONE); setTab('adjust') }}>My own edit</button>
-          {creating && <div className="px-3 py-1"><Busy>Creating…</Busy></div>}
-          {!directions.length && !creating && <p className="px-3 text-dim">Add references to create some.</p>}
-        </div>
-      </aside>
-
-      <main className="flex h-[70vh] min-h-0 min-w-0 flex-col lg:h-full">
-        {main === 'recipes' ? <Recipes key={photo.id} film={photo.film} active={active} onPick={applyRecipe} onShow={() => setMain('photo')} /> : main === 'references' ? (
-          <References refs={refs} done={directions.map((d) => d.reference_id)} queries={analysis?.search_queries ?? []} thinking={!!busy.analysis} error={errors.refs ?? ''} working={creating} selected={refId}
-            onAdd={addRefs} onOpen={(id) => { setRefId(id); if (recipe) setActive(NONE); setTab('reference') }} onRemove={dropRef} onCreate={() => create(refs.filter((r) => !directions.some((d) => d.reference_id === r.id)).slice(0, 3))} />
-        ) : <>
-          <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
-            <div className="flex gap-1" role="group" aria-label="View">{VIEWS.map(([v, n]) => <button key={v} aria-pressed={view === v} onClick={() => setView(v)} className={`rounded-md px-3 py-1.5 ${view === v ? 'bg-raised' : 'text-dim hover:text-ink'}`}>{n}</button>)}</div>
-            <button className="btn-main" aria-expanded={exporting} onClick={() => setExporting(!exporting)}>Export</button>
+      {!focus && <header className="relative z-30 flex h-11 shrink-0 items-center gap-1 border-b border-line bg-raven px-2">
+        <IconButton icon="left" label="Left panel" keys="[" aria-pressed={left} className="max-lg:hidden" onClick={() => setLeft(!left)} />
+        <div className="flex min-w-0 items-center gap-2 lg:hidden"><img src={original} alt="" className="size-8 shrink-0 object-cover" /><div className="narrow min-w-0 leading-tight"><p className="truncate font-semibold">{photo.name}</p><div className="flex gap-2">{replace}</div></div></div>
+        <p className="min-w-0 flex-1 truncate px-3 text-center text-dim max-lg:invisible">{untouched ? 'No edits yet. Choose a look below the photo, or copy one from a reference.' : <><span className="text-ink">{looks.find((l) => l.id === active)?.name}</span>{active !== NONE && (atStart ? '. Fine-tune it in Adjust, or export it.' : ', adjusted')}</>}</p>
+        <IconButton icon="undo" label="Undo" keys="Ctrl Z" disabled={!history.canUndo} onClick={undo} />
+        <IconButton icon="redo" label="Redo" keys="Ctrl Shift Z" disabled={!history.canRedo} onClick={redo} />
+        <IconButton icon="scope" label="Scopes" aria-pressed={scope} onClick={() => setScope(!scope)} />
+        <IconButton icon="right" label="Right panel" keys="]" aria-pressed={right} className="max-lg:hidden" onClick={() => setRight(!right)} />
+        <IconButton icon="below" label="Details panel" aria-pressed={right} className="lg:hidden" onClick={() => setRight(!right)} />
+        <div data-export><button className="btn-main ml-1" aria-expanded={exporting} onClick={() => setExporting(!exporting)}>Export</button>
+        {exporting && <ExportBar photo={photo} config={cfg} label={proposal ? label(proposal) : recipe?.name ?? ''} untouched={untouched} />}</div>
+      </header>}
+      <div className="desk" data-left={left && !focus} data-right={right && !focus} data-dragging={dragging} style={dock ? ({ '--r': `${dock}px` } as CSSProperties) : undefined}>
+        <aside className={`min-w-0 overflow-hidden bg-raven max-lg:shrink-0 lg:border-r lg:border-line ${focus ? 'max-lg:hidden' : ''}`} inert={focus || (!left && innerWidth >= 1024)}>
+          <div className="side h-full lg:overflow-y-auto lg:p-3">
+            <div className="max-lg:hidden">
+              <button className="block w-full overflow-hidden" onClick={() => setMain('photo')} aria-label="Show current photo"><img src={original} alt={photo.name} className="max-h-40 w-full object-cover" /></button>
+              <p className="mt-2 truncate font-semibold" title={photo.name}>{photo.name}</p>
+              <div className="flex gap-3">{replace}</div>
+            </div>
+            {errors.upload && <div className="p-3 lg:px-0"><Notice bad>{errors.upload}</Notice></div>}
+            <nav className="flex border-line max-lg:border-b lg:mt-4 lg:block lg:space-y-0.5" aria-label="Steps">
+              <div className="flex-1"><button className={nav(!gallery && tab === 'analysis')} onClick={() => { setMain('photo'); setTab('analysis'); setRight(true) }}>AI analysis<span className="text-dim max-lg:hidden">{busy.analysis ? 'Working' : analysis ? 'Ready' : ''}</span></button></div>
+              <div className="flex-1"><button className={nav(main === 'references')} onClick={() => setMain('references')}>Visual references<span className="num text-dim max-lg:hidden">{refs.length || ''}</span></button></div>
+              <div className="flex-1"><button className={nav(main === 'recipes')} onClick={() => setMain('recipes')}>Film recipes<span className="num text-dim max-lg:hidden">{RECIPES.length}</span></button></div>
+            </nav>
+            <div className="max-lg:hidden">
+              <h2 className="mt-5 px-3 text-dim">Editing directions</h2>
+              <div className="mt-1 space-y-0.5">
+                <button className={nav(active === NONE && !gallery)} aria-pressed={active === NONE} onClick={() => { open(NONE); setTab('adjust') }}>My own edit</button>
+                {directions.map((d, i) => (
+                  <button key={d.reference_id} className={nav(active === d.reference_id && !gallery)} aria-pressed={active === d.reference_id} onClick={() => { open(d.reference_id); setTab('reference') }}>
+                    <span className="flex min-w-0 items-center gap-2"><img src={refs.find((r) => r.id === d.reference_id)?.url} alt="" className="size-9 shrink-0 object-cover" /><span className="min-w-0"><span className="block truncate">{label(d)}</span><span className="block text-dim">Reference {'ABCDEFGHIJKLMNOPQR'[i]}</span></span></span>
+                  </button>
+                ))}
+                {recipe && <button className={nav(!gallery)} aria-pressed onClick={() => { setMain('photo'); setTab('reference') }}><span className="min-w-0"><span className="block truncate">{recipe.name}</span><span className="block text-dim">{recipe.url ? 'Film recipe' : 'Film simulation'}</span></span></button>}
+                {creating && <div className="px-3 py-1"><Busy>Creating…</Busy></div>}
+                {!directions.length && !creating && <p className="px-3 pt-1 text-dim">Add a reference photo and its look appears here.</p>}
+              </div>
+            </div>
           </div>
-          {exporting && <ExportBar photo={photo} config={cfg} label={proposal ? label(proposal) : recipe?.name ?? ''} untouched={untouched} />}
-          {renderError && <div className="px-4 pb-2"><Notice bad>{renderError}</Notice></div>}
-          <div className="min-h-0 flex-1 px-4 pb-4"><Stage photo={photo} reference={reference} referenceSrc={reference?.url ?? ''} view={view} original={original} edited={edited}
-            layer={tab === 'masks' && view === 'edited' && mask ? <MaskLayer key={mask.id} mask={mask} ratio={photo.width / photo.height} show={showMask} brush={brush} onChange={setMask} onDraw={() => setShowMask(true)} /> : undefined} /></div>
-        </>}
-      </main>
+        </aside>
 
-      <aside className="flex min-h-0 flex-col border-line bg-panel lg:border-l">
-        <div className="flex border-b border-line" role="tablist" aria-label="Details">
-          {([['analysis', 'Analysis'], ['reference', recipe ? 'Recipe' : 'Reference'], ['adjust', 'Adjust'], ['masks', 'Masks']] as [Tab, string][]).map(([t, n]) => <button key={t} role="tab" aria-selected={tab === t} onClick={() => { setTab(t); if (t === 'adjust' || t === 'masks') setMain('photo'); if (t === 'masks') setView('edited') }} className={`flex-1 border-b-2 py-3 ${tab === t ? 'border-powder' : 'border-transparent text-dim hover:text-ink'}`}>{n}</button>)}
-        </div>
-        <div className="flex-1 overflow-y-auto p-4" role="tabpanel">
-          {tab === 'analysis' && <AnalysisPanel photo={photo} film={photo.film && filmName(photo.film)} analysis={analysis} busy={!!busy.analysis} error={errors.analysis ?? ''} onRun={() => analyse(photo)} onSearch={() => setMain('references')} />}
-          {tab === 'reference' && recipe && <RecipePanel recipe={recipe} shotOn={photo.film} onAdjust={() => { setMain('photo'); setTab('adjust') }} />}
-          {tab === 'reference' && !recipe && <ReferencePanel reference={reference} direction={directions.find((d) => d.reference_id === refId) ?? null} own={photo.measured.palette} busy={!!busy[`dir-${refId}`]} error={errors[`dir-${refId}`] ?? ''} onRun={() => reference && create([reference])} onAdjust={() => { if (refId) open(refId); setTab('adjust') }} />}
-          {tab === 'adjust' && <Adjust config={config} onChange={change} clear={untouched} onClear={() => change(neutral())} proposalName={recipe ? 'recipe' : 'AI edit'} onProposal={recipe ? () => change({ ...recipeConfig(recipe, photo.film), masks: cfg.masks }) : proposal && (() => change({ ...proposal.config, masks: cfg.masks }))} atProposal={recipe ? same({ ...cfg, masks: [] }, recipeConfig(recipe, photo.film)) : !!proposal && same({ ...cfg, masks: [] }, proposal.config)} />}
-          {tab === 'masks' && <MaskPanel masks={cfg.masks} selected={mask?.id ?? null} show={showMask} brush={brush} onShow={setShowMask} onBrush={setBrush} onSelect={setMaskId} onChange={(masks) => change({ ...cfg, masks })} />}
-        </div>
-      </aside>
+        <main className="flex min-h-0 min-w-0 flex-1 flex-col">
+          {main === 'recipes' ? <Recipes key={photo.id} photo={photo.id} film={photo.film} active={active} onPick={applyRecipe} onShow={() => setMain('photo')} /> : main === 'references' ? (
+            <References refs={refs} done={directions.map((d) => d.reference_id)} queries={analysis?.search_queries ?? []} thinking={!!busy.analysis} error={errors.refs ?? ''} working={creating} selected={refId}
+              onAdd={addRefs} onOpen={(id) => { setRefId(id); if (recipe) setActive(NONE); setTab('reference') }} onRemove={dropRef} onCreate={() => create(refs.filter((r) => !directions.some((d) => d.reference_id === r.id)).slice(0, 3))} />
+          ) : <>
+            <div className="flex h-10 shrink-0 items-center justify-between gap-1 bg-panel px-2">
+              <Segments label="View" value={view} options={VIEWS} onChange={setView} />
+              <div className="flex items-center">
+                <button className="icon-btn max-sm:hidden" aria-label="Hold to see the original" title="Hold to see the original (B)" aria-pressed={peek} onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); setPeek(true) }} onPointerUp={() => setPeek(false)} onPointerCancel={() => setPeek(false)}
+                  onKeyDown={(e) => { if (e.key === ' ' || e.key === 'Enter') setPeek(true) }} onKeyUp={() => setPeek(false)} onBlur={() => setPeek(false)}><Icon name="eye" /></button>
+                {layer && zoom.z > 1 && <IconButton icon="hand" label="Hand: move the photo" keys="H" aria-pressed={hand} onClick={() => setHand(!hand)} />}
+                <span className="flex items-center max-sm:hidden"><IconButton icon="minus" label="Zoom out" keys="−" disabled={zoom.z === 1} onClick={() => zoomBy(1 / 1.4)} />
+                  <button className="narrow num w-11 rounded-[5px] py-1.5 text-center text-dim hover:text-ink" title="Fit the photo (0). Zoom shows a 1600 pixel preview; the export uses the full photo." aria-label={zoom.z === 1 ? 'Photo fits the viewer' : 'Fit the photo'} onClick={() => setZoom(FIT)}>{zoom.z === 1 ? 'Fit' : `${zoom.z.toFixed(1)}×`}</button>
+                  <IconButton icon="plus" label="Zoom in" keys="+" disabled={zoom.z >= 8} onClick={() => zoomBy(1.4)} /></span>
+                <IconButton icon={focus ? 'exit' : 'focus'} label={focus ? 'Leave focus view' : 'Focus view'} keys="F" onClick={() => enterFocus(!focus)} />
+              </div>
+            </div>
+            {renderError && <div className="bg-stage px-4 py-2"><Notice bad>{renderError}</Notice></div>}
+            <div className="min-h-0 flex-1 bg-stage p-3 max-sm:p-1.5 lg:p-5"><Stage photo={photo} reference={reference} referenceSrc={reference?.url ?? ''} view={peek && view !== 'side' ? 'original' : view} original={original} edited={edited} layer={layer} zoom={zoom} onZoom={setZoom} hand={hand} toast={toast} /></div>
+            <Strip photo={photo} looks={looks} active={active} fresh={untouched && !directions.length} busy={creating} onPick={pick} onAll={() => setMain('recipes')} />
+          </>}
+        </main>
+
+        <aside className={`dock relative flex min-w-0 flex-col border-line bg-panel max-lg:border-t lg:border-l ${!right || focus || gallery ? 'max-lg:hidden' : ''}`} data-on={right && !focus} inert={!right || focus}>
+          <div role="separator" aria-orientation="vertical" aria-label="Width of the right panel" aria-valuenow={dock ?? undefined} tabIndex={0} title="Drag to resize. Double-click to reset." className={`absolute inset-y-0 left-0 z-20 w-1.5 !min-w-0 cursor-col-resize touch-none transition-colors hover:bg-powder/50 max-lg:hidden ${dragging ? 'bg-powder/50' : ''}`} {...grip}
+            onKeyDown={(e) => { const d = { ArrowLeft: 24, ArrowRight: -24 }[e.key]; if (d) { e.preventDefault(); grow(e.currentTarget.parentElement!.offsetWidth + d) } }} />
+          <div className="flex min-h-0 flex-1 flex-col sm:max-lg:flex-row">
+            {scope && <div className="shrink-0 border-line max-lg:border-b sm:max-lg:w-[250px] sm:max-lg:border-r sm:max-lg:border-b-0 lg:border-b"><Scope now={pixels} was={before} /></div>}
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+              <div className="relative flex shrink-0 border-b border-line" role="tablist" aria-label="Details">
+                {tabs.map(([t, n]) => <button key={t} role="tab" aria-selected={tab === t} onClick={() => showTab(t)} className={`flex-1 py-2.5 transition-colors focus-visible:outline-offset-[-2px] ${tab === t ? '' : 'text-dim hover:text-ink'}`}>{n}</button>)}
+                <span aria-hidden className="absolute bottom-[-1px] left-0 h-0.5 w-1/4 bg-powder transition-transform duration-200" style={{ transform: `translateX(${tabs.findIndex(([t]) => t === tab) * 100}%)` }} />
+              </div>
+              <div className="min-h-0 flex-1 overflow-y-auto p-4" role="tabpanel"><div key={tab} className="rise">
+                {tab === 'analysis' && <AnalysisPanel photo={photo} film={photo.film && filmName(photo.film)} analysis={analysis} busy={!!busy.analysis} error={errors.analysis ?? ''} onRun={() => analyse(photo)} onSearch={() => setMain('references')} />}
+                {tab === 'reference' && recipe && <RecipePanel recipe={recipe} shotOn={photo.film} onAdjust={() => { setMain('photo'); setTab('adjust') }} />}
+                {tab === 'reference' && !recipe && <ReferencePanel reference={reference} direction={directions.find((d) => d.reference_id === refId) ?? null} own={photo.measured.palette} busy={!!busy[`dir-${refId}`]} error={errors[`dir-${refId}`] ?? ''} onRun={() => reference && create([reference])} onAdjust={() => { if (refId) open(refId); setTab('adjust') }} />}
+                {tab === 'adjust' && <Adjust config={config} bins={before?.bins} onChange={change} clear={untouched} onClear={() => change(neutral())} proposalName={recipe ? 'recipe' : 'AI edit'} onProposal={recipe ? () => change({ ...recipeConfig(recipe, photo.film), masks: cfg.masks }) : proposal && (() => change({ ...proposal.config, masks: cfg.masks }))} atProposal={atStart} />}
+                {tab === 'masks' && <>
+                  {mask && view !== 'edited' && <div className="mb-4 flex flex-wrap items-center justify-between gap-2"><span className="text-dim">Masks are drawn in the Edited view.</span><button className="btn" onClick={() => setView('edited')}>Show mask tools</button></div>}
+                  <MaskPanel masks={cfg.masks} selected={mask?.id ?? null} show={showMask} brush={brush} onShow={setShowMask} onBrush={setBrush} onSelect={setMaskId} onChange={(masks) => change({ ...cfg, masks })} />
+                </>}
+              </div></div>
+            </div>
+          </div>
+        </aside>
+      </div>
+      {bottom}{dropping}{dialog}
     </div>
+  )
+}
+
+const STEPS: [string, string][] = [['Open a photo', 'M6 8h48v26H6zM6 27l13-11 11 9 8-6 16 13'], ['Choose a look', 'M4 13h15v16H4zM41 13h15v16H41zM22.500 13h15v16h-15z'], ['Fine-tune', 'M8 12h44M8 21h44M8 30h44M20 8v8M38 17v8M27 26v8'], ['Export', 'M30 7v20M22 20l8 8 8-8M12 29v6h36v-6']]
+/** Empty state: a contact sheet with the first frame marked, because that is the step to do now. */
+function Start({ over, uploading, error, onOpen }: { over: boolean; uploading: boolean; error?: string; onOpen: () => void }) {
+  return (
+    <main className="flex min-h-0 flex-1 flex-col">
+      <button onClick={onOpen} disabled={uploading} className={`flex min-h-52 flex-1 flex-col items-center justify-center px-6 text-center transition-colors focus-visible:outline-offset-[-6px] disabled:opacity-100 ${over ? 'bg-[#3a3a3a]' : 'bg-stage hover:bg-[#2f2f2f]'}`}>
+        <span className="text-4xl font-semibold tracking-tight [font-stretch:88%] sm:text-6xl">{uploading ? 'Opening your photo…' : over ? 'Let go to open it' : 'Drop a photo here'}</span>
+        {uploading ? <span className="busy-bar mt-6 w-60" /> : <span className="mt-4 max-w-lg text-base text-balance text-[#bdbdbd]">or click to choose one, or paste it. Fujifilm RAF, JPG, PNG or WebP. Your file stays in this browser; a smaller copy goes to Claude for the analysis.</span>}
+      </button>
+      {error && <div className="bg-stage px-5 pb-4"><Notice bad>{error}</Notice></div>}
+      <ol className="grid shrink-0 grid-cols-4 gap-2 border-t border-line bg-raven p-3 sm:gap-4 sm:p-5">
+        {STEPS.map(([n, d], i) => (
+          <li key={n} className="mx-auto w-full max-w-64"><span className="relative block aspect-[3/2] bg-panel"><svg viewBox="0 0 60 42" className="size-full" fill="none" stroke={i ? '#8a8a8a' : 'var(--color-ink)'} strokeWidth="1" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={d} /></svg>{!i && <Pencil />}</span>
+            <span className={`mt-2 block text-center max-sm:text-[13px] max-sm:leading-tight ${i ? 'text-dim' : 'font-semibold'}`}>{i + 1}. {n}</span></li>
+        ))}
+      </ol>
+    </main>
   )
 }
 
@@ -252,12 +400,12 @@ function ExportBar({ photo, config, label, untouched }: { photo: Photo; config: 
     }
   }
   return (
-    <div className="mx-4 mb-3 flex flex-wrap items-center gap-x-5 gap-y-2 rounded-md bg-panel p-3">
-      <fieldset className="flex gap-3"><legend className="sr-only">Format</legend>{(['jpg', 'png'] as const).map((f) => <label key={f} className="flex items-center gap-1.5"><input type="radio" name="format" className="accent-powder" checked={format === f} onChange={() => setFormat(f)} />{f.toUpperCase()}</label>)}</fieldset>
-      {format === 'jpg' && <label className="flex items-center gap-2">Quality<input type="range" className="range max-w-32" min={60} max={100} value={quality} onChange={(e) => setQuality(Number(e.target.value))} /><span className="w-7 tabular-nums">{quality}</span></label>}
-      <span className="text-dim">{photo.width} × {photo.height}</span>
-      <button className="btn-main ml-auto" disabled={state.busy} onClick={go}>{state.busy ? 'Exporting, a few seconds…' : `Export ${format.toUpperCase()}`}</button>
-      {(state.done || state.error || untouched) && <p role="status" className={`w-full ${state.error ? 'text-pop' : 'text-dim'}`}>{state.error || state.done || 'No edits yet: this exports a copy that looks like the original.'}</p>}
+    <div className="rise absolute top-full right-2 z-40 mt-1 w-[min(20rem,calc(100vw-1rem))] rounded-lg border border-line bg-panel p-4 shadow-[0_12px_32px_rgb(0_0_0/0.5)]" role="group" aria-label="Export options">
+      <fieldset className="flex items-center gap-5"><legend className="sr-only">Format</legend>{(['jpg', 'png'] as const).map((f) => <label key={f} className="flex items-center gap-1.5"><input type="radio" name="format" className="accent-powder" checked={format === f} onChange={() => setFormat(f)} />{f.toUpperCase()}</label>)}<span className="num ml-auto text-dim">{photo.width} × {photo.height}</span></fieldset>
+      {format === 'jpg' && <label className="mt-3 flex items-center gap-3">Quality<input type="range" className="range" min={60} max={100} value={quality} onChange={(e) => setQuality(Number(e.target.value))} /><span className="num w-7 text-right">{quality}</span></label>}
+      <button className="btn-main mt-4 w-full" disabled={state.busy} onClick={go}>{state.busy ? 'Exporting, a few seconds…' : `Export ${format.toUpperCase()}`}</button>
+      {state.busy && <div className="busy-bar mt-3" />}
+      {(state.done || state.error || untouched) && <p role="status" className={`mt-3 ${state.error ? 'text-pop' : 'text-dim'}`}>{state.error || state.done || 'No edits yet: this exports a copy that looks like the original.'}</p>}
     </div>
   )
 }

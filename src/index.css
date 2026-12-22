@@ -1,43 +1,89 @@
 @import 'tailwindcss';
-@font-face { font-family: 'Schibsted Grotesk Variable'; font-weight: 400 900; font-display: swap; src: url('@fontsource-variable/schibsted-grotesk/files/schibsted-grotesk-latin-wght-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Instrument Sans Variable'; font-weight: 400 700; font-stretch: 75% 100%; font-display: swap; src: url('@fontsource-variable/instrument-sans/files/instrument-sans-latin-wdth-normal.woff2') format('woff2'); }
 
-/* Neutral greys on purpose: a tinted surround changes how you judge colour in a photo. */
+/* Every surface is a neutral grey on purpose: a tinted surround changes how you judge colour in a photo.
+   Powder blue marks what is active. Pop red is the grease pencil: the chosen look, and errors. */
 @theme {
-  --font-sans: 'Schibsted Grotesk Variable', system-ui, sans-serif;
-  --color-raven: #171717;
-  --color-panel: #212121;
-  --color-raised: #2d2d2d;
-  --color-line: #3a3a3a;
-  --color-ink: #ececec;
-  --color-dim: #a6a6a6;
-  --color-powder: #b9cfe0;
-  --color-pop: #ff7a72;
+  --font-sans: 'Instrument Sans Variable', system-ui, sans-serif;
+  --color-raven: #131313;
+  --color-panel: #1d1d1d;
+  --color-stage: #2a2a2a;
+  --color-raised: #2e2e2e;
+  --color-line: #383838;
+  --color-ink: #eeeeee;
+  --color-dim: #a9a9a9;
+  --color-powder: #b3d1e8;
+  --color-pop: #ff5a4e;
 }
 
 @layer base {
   html, body, #root { height: 100%; }
-  body { background: var(--color-raven); color: var(--color-ink); font-family: var(--font-sans); font-size: 14px; line-height: 1.5; -webkit-font-smoothing: antialiased; }
+  body { background: var(--color-raven); color: var(--color-ink); font-family: var(--font-sans); font-size: 14px; line-height: 1.45; -webkit-font-smoothing: antialiased; }
   button { cursor: pointer; }
   button:disabled { cursor: default; opacity: 0.45; }
   :focus-visible { outline: 2px solid var(--color-powder); outline-offset: 2px; }
   * { scrollbar-width: thin; scrollbar-color: #4a4a4a transparent; }
+  dialog { margin: auto; }
 }
 
 @layer components {
-  .btn { @apply rounded-md bg-raised px-3 py-1.5 text-ink hover:bg-line; }
-  .btn-main { @apply rounded-md bg-powder px-3 py-1.5 font-semibold text-raven hover:bg-white disabled:hover:bg-powder; }
+  .btn { @apply rounded-[5px] bg-raised px-3 py-1.5 text-ink transition-colors hover:bg-line; }
+  .btn-main { @apply rounded-[5px] bg-powder px-3 py-1.5 font-semibold text-raven transition-colors hover:bg-white disabled:hover:bg-powder; }
+  .icon-btn { @apply grid size-8 shrink-0 place-items-center rounded-[5px] text-dim transition-colors hover:bg-raised hover:text-ink aria-pressed:text-powder; }
+  .icon-btn:disabled { @apply bg-transparent text-dim; }
   .link { @apply text-powder underline decoration-powder/40 underline-offset-2 hover:decoration-powder; }
-  .field { @apply w-full min-w-0 rounded-md border border-line bg-raven px-3 py-1.5 text-ink placeholder:text-dim; }
-  .range { appearance: none; background: transparent; height: 20px; width: 100%; touch-action: pan-y; }
-  .range::-webkit-slider-runnable-track { height: 3px; border-radius: 2px; background: var(--track, #4a4a4a); }
-  .range::-moz-range-track { height: 3px; border-radius: 2px; background: var(--track, #4a4a4a); }
-  .range::-webkit-slider-thumb { appearance: none; width: 13px; height: 13px; margin-top: -5px; border-radius: 50%; background: var(--color-ink); }
-  .range::-moz-range-thumb { width: 13px; height: 13px; border: 0; border-radius: 50%; background: var(--color-ink); }
+  .field { @apply w-full min-w-0 rounded-[5px] border border-line bg-raven px-3 py-1.5 text-ink placeholder:text-dim; }
+  .narrow { font-stretch: 84%; font-size: 13px; }
+  .num { font-variant-numeric: tabular-nums; font-stretch: 88%; }
+
+  /* A fader: hairline track, a fill from the resting point to the value, and a needle to line up with it. */
+  .range { appearance: none; background: transparent; height: 24px; width: 100%; touch-action: pan-y; cursor: ew-resize; }
+  .range::-webkit-slider-runnable-track { height: 2px; background: var(--track, #505050); }
+  .range::-moz-range-track { height: 2px; background: var(--track, #505050); }
+  .range::-webkit-slider-thumb { appearance: none; width: 5px; height: 16px; margin-top: -7px; border-radius: 1.5px; background: #cfcfcf; box-shadow: 0 0 0 2px var(--color-panel); transition: height 0.12s, margin 0.12s, background 0.12s; }
+  .range::-moz-range-thumb { width: 5px; height: 16px; border: 0; border-radius: 1.5px; background: #cfcfcf; box-shadow: 0 0 0 2px var(--color-panel); }
+  .range:hover::-webkit-slider-thumb, .range:active::-webkit-slider-thumb { height: 20px; margin-top: -9px; background: #fff; }
   .range.moved::-webkit-slider-thumb { background: var(--color-powder); }
   .range.moved::-moz-range-thumb { background: var(--color-powder); }
+  .range.tinted::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; }
+  .range.tinted::-moz-range-track { height: 4px; border-radius: 2px; }
+  .range.tinted::-webkit-slider-thumb { margin-top: -6px; }
+  .range.tinted:hover::-webkit-slider-thumb { margin-top: -8px; }
+
+  /* The app frame. Below 1024 px the panels stack and the photo stays in view while the panel under it scrolls. */
+  .shell { display: flex; flex-direction: column; height: 100%; }
+  .desk { --l: 216px; --r: 364px; display: flex; flex-direction: column; flex: 1; min-height: 0; }
+  .dock { flex: 0 0 43%; min-height: 0; }
+  @media (max-width: 1023px) and (max-height: 620px) { .shell { height: auto; min-height: 100%; } .desk > main { height: 440px; flex: none; } .dock { flex: none; height: 440px; } }
+  @media (min-width: 1024px) {
+    .desk { display: grid; grid-template-columns: var(--l) minmax(0, 1fr) var(--r); grid-template-rows: minmax(0, 1fr); transition: grid-template-columns 0.24s cubic-bezier(0.2, 0.8, 0.2, 1); }
+    .desk[data-left='false'] { --l: 0px !important; }
+    .desk[data-right='false'] { --r: 0px !important; }
+    .desk[data-dragging='true'] { transition: none; }
+    .dock[data-on='false'] { visibility: hidden; transition: visibility 0s 0.24s; }
+    .side { min-width: 216px; }
+    .dock > * { min-width: 320px; }
+  }
+  @media (min-width: 1024px) and (max-width: 1279px) { .desk { --r: 332px; } }
+  @media (min-width: 1800px) { .desk { --l: 248px; --r: 440px; } .side { min-width: 248px; } }
+  @media (min-width: 2300px) { .desk { --l: 272px; --r: 760px; } .side { min-width: 272px; } }
+
+  .rise { animation: rise 0.16s ease-out; }
+  .toast { animation: toast 1.5s ease-out forwards; }
+  .pencil { stroke-dasharray: 1; animation: draw 0.34s ease-out; }
+  .fold::details-content { height: 0; overflow: hidden; transition: height 0.2s ease-out, content-visibility 0.2s allow-discrete; }
+  .fold[open]::details-content { height: auto; }
+  .fold { interpolate-size: allow-keywords; }
 }
 
+@keyframes rise { from { opacity: 0; transform: translateY(4px); } }
+@keyframes draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes toast { 0% { opacity: 0; } 10%, 70% { opacity: 1; } 100% { opacity: 0; } }
 @keyframes sweep { to { transform: translateX(350%); } }
 .busy-bar { position: relative; overflow: hidden; height: 2px; background: var(--color-line); }
 .busy-bar::after { content: ''; position: absolute; inset: 0; width: 30%; background: var(--color-powder); animation: sweep 1.3s ease-in-out infinite; }
-@media (prefers-reduced-motion: reduce) { .busy-bar::after { animation: none; width: 100%; opacity: 0.5; } }
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after, ::details-content { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; transition-delay: 0s !important; }
+  .toast { animation: none; }
+  .busy-bar::after { animation: none; width: 100%; opacity: 0.5; }
+}

@@ -32,7 +32,7 @@ with sync_playwright() as p:
   pg.get_by_role('button',name='Film recipes').click();pg.locator('#find-recipe').fill('tri-x');pg.wait_for_timeout(500);print('found',pg.locator('main button[aria-pressed]').count());pg.get_by_role('button',name='Kodak Tri-X 400').click();pg.get_by_role('button',name='See it on the photo').click();pg.wait_for_timeout(2000);pg.screenshot(path='/tmp/m3.png')
   pg.get_by_role('button',name='Film recipes').click();pg.locator('#find-recipe').fill('');pg.get_by_role('button',name='CineStill 800T Eterna / Cinema',exact=True).click();pg.get_by_role('button',name='See it on the photo').click();pg.get_by_role('button',name='Side by side').click();pg.wait_for_timeout(2000);pg.screenshot(path='/tmp/m4.png')
   pg.get_by_role('button',name='Export',exact=True).click();pg.get_by_role('button',name='Export JPG').click();pg.get_by_text('Saved ').wait_for(timeout=90000);print(pg.evaluate('saved[0]'))
-  pg.set_viewport_size({'width':390,'height':844});pg.get_by_role('button',name='Film recipes').click();pg.wait_for_timeout(800);print('w',pg.evaluate('document.documentElement.scrollWidth'));print(errs)
+  pg.set_viewport_size({'width':390,'height':844});pg.keyboard.press('Escape');pg.get_by_role('button',name='Film recipes').click();pg.wait_for_timeout(800);print('w',pg.evaluate('document.documentElement.scrollWidth'));print(errs)
 S=Image.new('RGB',(2880,1800))
 for i in range(4): S.paste(Image.open(f'/tmp/m{i+1}.png'),((i%2)*1440,(i//2)*900))
 S.save('/tmp/m.png')

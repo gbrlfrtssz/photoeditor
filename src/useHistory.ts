@@ -1,0 +1,34 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { Config } from './types'
+
+interface Step { edits: Record<string, Config>; active: string }
+const text = (s: Step) => s.active + JSON.stringify(s.edits[s.active] ?? null)
+
+/** Undo and redo for the edits. A slider drag counts as one step: a step is stored once the change has been still for a moment. */
+export function useHistory(photo: string, live: Step, restore: (s: Step) => void) {
+  const h = useRef({ photo, now: live, past: [] as Step[], next: [] as Step[] }), latest = useRef(live)
+  const [, bump] = useState(0)
+  latest.current = live
+  if (h.current.photo !== photo) h.current = { photo, now: live, past: [], next: [] }
+  const store = useCallback(() => {
+    const s = h.current, v = latest.current
+    if (v.edits === s.now.edits && v.active === s.now.active) return
+    // Switching between versions without changing them is not an edit.
+    if (v.edits !== s.now.edits && text(v) !== text(s.now)) { s.past.push(s.now); if (s.past.length > 80) s.past.shift(); s.next = [] }
+    s.now = v
+    bump((n) => n + 1)
+  }, [])
+  useEffect(() => { if (live.edits === h.current.now.edits) return store(); const t = setTimeout(store, 300); return () => clearTimeout(t) }, [live.edits, live.active, store])
+  const go = (from: 'past' | 'next', to: 'past' | 'next') => {
+    store()
+    const s = h.current, step = s[from].pop()
+    if (!step) return false
+    s[to].push(s.now)
+    s.now = step
+    restore(step)
+    bump((n) => n + 1)
+    return true
+  }
+  const pending = live.edits !== h.current.now.edits
+  return { undo: () => go('past', 'next'), redo: () => go('next', 'past'), canUndo: pending || h.current.past.length > 0, canRedo: !pending && h.current.next.length > 0 }
+}
