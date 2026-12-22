@@ -5,7 +5,7 @@ import { neutral, same } from './config'
 import { Strip, recipeLooks, type Look } from './Looks'
 import { AnalysisPanel, ReferencePanel } from './Panels'
 import Recipes, { RecipePanel } from './Recipes'
-import { filmName, recipeConfig, RECIPES, SIMS, type Recipe } from './recipeData'
+import { filmName, GRAIN, recipeConfig, RECIPES, SIMS, type Recipe } from './recipeData'
 import RawSwitch, { useRaw } from './RawSwitch'
 import References from './References'
 import { analyse as askAnalysis, downloadsReady, extras, readStyle } from './claude'
@@ -51,6 +51,7 @@ export default function App() {
   // A film swap that comes with RAW or JPEG is not an edit, so the undo steps follow it.
   const remap = useRef<(f: (e: Record<string, Config>) => Record<string, Config>) => void>(() => {})
   const refilmed = useCallback((f: (e: Record<string, Config>) => Record<string, Config>) => { remap.current(f); setEdits(f) }, [])
+  const [grain, keepGrain] = useState(() => { try { const v = Number(localStorage.getItem('recipe-grain') ?? GRAIN); return v >= 0 && v <= 100 ? v : GRAIN } catch { return GRAIN } })
   const raw = useRaw(setPhoto, refilmed)
   const input = useRef<HTMLInputElement>(null)
   const current = useRef<string | null>(null)
@@ -153,12 +154,17 @@ export default function App() {
       if (current.current !== photo.id) return
     }
   }
+  const setGrain = (v: number) => {
+    keepGrain(v)
+    try { localStorage.setItem('recipe-grain', String(v)) } catch { /* private window: it lasts until the page closes */ }
+    if (recipe && photo) change({ ...cfg, grain: recipeConfig(recipe, photo.film, v).grain })
+  }
   const mask = cfg.masks.find((m) => m.id === maskId) ?? null
   const setMask = (m: Mask) => setEdits((e) => { const c = e[active] ?? neutral(); return { ...e, [active]: { ...c, masks: c.masks.map((x) => (x.id === m.id ? m : x)) } } })
   function applyRecipe(r: Recipe, stay?: boolean) {
     if (!photo) return
     const key = 'r:' + r.name
-    setEdits((e) => { const keep = Object.fromEntries(Object.entries(e).filter(([k]) => !k.startsWith('r:') || k === active)); return { ...keep, [key]: { ...recipeConfig(r, photo.film), masks: e[active]?.masks ?? [] } } })
+    setEdits((e) => { const keep = Object.fromEntries(Object.entries(e).filter(([k]) => !k.startsWith('r:') || k === active)); return { ...keep, [key]: { ...recipeConfig(r, photo.film, grain), masks: e[active]?.masks ?? [] } } })
     setActive(key); if (!stay) setTab('reference')
   }
   const pasted = useRef<(f: File[]) => void>(() => {})
@@ -272,7 +278,7 @@ export default function App() {
   const replace = <><button className="link" disabled={uploading} onClick={() => input.current?.click()}>{uploading ? 'Opening…' : 'Replace'}</button><button className="link" onClick={removePhoto}>Remove</button></>
   const layer = tab === 'masks' && view === 'edited' && mask && !peek ? <MaskLayer key={mask.id} mask={mask} ratio={photo.width / photo.height} show={showMask} brush={brush} onChange={setMask} onDraw={() => setShowMask(true)} /> : undefined
   const tabs: [Tab, string][] = [['analysis', 'Analysis'], ['reference', recipe ? 'Recipe' : 'Reference'], ['adjust', 'Adjust'], ['masks', 'Masks']]
-  const gallery = main !== 'photo', atStart = recipe ? same({ ...cfg, masks: [] }, recipeConfig(recipe, photo.film)) : !!proposal && same({ ...cfg, masks: [] }, proposal.config)
+  const gallery = main !== 'photo', atStart = recipe ? same({ ...cfg, masks: [] }, recipeConfig(recipe, photo.film, grain)) : !!proposal && same({ ...cfg, masks: [] }, proposal.config)
   return (
     <div className="shell" {...dropProps}>
       {file}
@@ -355,9 +361,9 @@ export default function App() {
               </div>
               <div className="min-h-0 flex-1 overflow-y-auto p-4" role="tabpanel"><div key={tab} className="rise">
                 {tab === 'analysis' && <AnalysisPanel photo={photo} film={photo.film && filmName(photo.film)} analysis={analysis} busy={!!busy.analysis} error={errors.analysis ?? ''} onRun={() => analyse(photo)} onSearch={() => setMain('references')} />}
-                {tab === 'reference' && recipe && <RecipePanel recipe={recipe} shotOn={photo.film} onAdjust={() => { setMain('photo'); setTab('adjust') }} />}
+                {tab === 'reference' && recipe && <RecipePanel recipe={recipe} shotOn={photo.film} grain={grain} onGrain={setGrain} onAdjust={() => { setMain('photo'); setTab('adjust') }} />}
                 {tab === 'reference' && !recipe && <ReferencePanel reference={reference} direction={directions.find((d) => d.reference_id === refId) ?? null} own={photo.measured.palette} busy={!!busy[`dir-${refId}`]} error={errors[`dir-${refId}`] ?? ''} onRun={() => reference && create([reference])} onAdjust={() => { if (refId) open(refId); setTab('adjust') }} />}
-                {tab === 'adjust' && <Adjust config={config} bins={before?.bins} onChange={change} clear={untouched} onClear={() => change(neutral())} proposalName={recipe ? 'recipe' : 'AI edit'} onProposal={recipe ? () => change({ ...recipeConfig(recipe, photo.film), masks: cfg.masks }) : proposal && (() => change({ ...proposal.config, masks: cfg.masks }))} atProposal={atStart} />}
+                {tab === 'adjust' && <Adjust config={config} bins={before?.bins} onChange={change} clear={untouched} onClear={() => change(neutral())} proposalName={recipe ? 'recipe' : 'AI edit'} onProposal={recipe ? () => change({ ...recipeConfig(recipe, photo.film, grain), masks: cfg.masks }) : proposal && (() => change({ ...proposal.config, masks: cfg.masks }))} atProposal={atStart} />}
                 {tab === 'masks' && <>
                   {mask && view !== 'edited' && <div className="mb-4 flex flex-wrap items-center justify-between gap-2"><span className="text-dim">Masks are drawn in the Edited view.</span><button className="btn" onClick={() => setView('edited')}>Show mask tools</button></div>}
                   <MaskPanel masks={cfg.masks} selected={mask?.id ?? null} show={showMask} brush={brush} onShow={setShowMask} onBrush={setBrush} onSelect={setMaskId} onChange={(masks) => change({ ...cfg, masks })} />

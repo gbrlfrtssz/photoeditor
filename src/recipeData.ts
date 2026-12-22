@@ -75,7 +75,10 @@ export const filmName = (id: string) => FILMS.find((f) => f[0] === id)?.[1] ?? '
 export const SIMS = FILMS.map(([id, n]) => sim(n, id))
 
 /** Turns camera settings into sliders. The factors were fitted to pictures that a Fujifilm camera rendered with 50 recipes in five scenes. */
-export function recipeConfig(r: Recipe, shotOn: string | null): Config {
+export const recipeGrain = (r: Recipe) => (r.grain.startsWith('Strong') ? 24 : r.grain.startsWith('Weak') ? 12 : 0)
+/** `grain` is how much of the recipe's grain to use, in percent. */
+export const GRAIN = 35
+export function recipeConfig(r: Recipe, shotOn: string | null, grain = GRAIN): Config {
   const c = neutral(), clip = (v: number) => Math.round(Math.max(-100, Math.min(100, v))) || 0, mono = /^(acros|mono)/.test(r.film)
   const lr = r.light[0] + 0.0446 * r.r + (r.r < 0 ? 0.001470 : 0.000714) * r.r ** 3, lb = r.light[1] + 0.0445 * r.b + 0.000954 * r.b ** 3
   const red = Math.exp(lr), blue = Math.exp(lb), q = 2 / (red + blue)
@@ -85,7 +88,7 @@ export function recipeConfig(r: Recipe, shotOn: string | null): Config {
   if (!mono) c.saturation = clip(5.75 * r.col - 3.82 * ({ Strong: 1, Weak: 0.5 }[r.cc] ?? 0) + 5.82 * ({ Strong: 1, Weak: 0.5 }[r.ccb] ?? 0))
   if (r.film.startsWith('acros')) c.contrast = 5
   c.clarity = clip(r.cl * 6)
-  c.grain = r.grain.startsWith('Strong') ? 24 : r.grain.startsWith('Weak') ? 12 : 0
+  c.grain = Math.round((recipeGrain(r) * grain) / 100)
   c.grain_size = r.grain.includes('Large') ? 55 : 20
   c.film = r.film === 'provia' || r.film === shotOn ? 'none' : r.film
   return c

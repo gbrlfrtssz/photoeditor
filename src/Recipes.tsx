@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { Frame } from './Looks'
 import { Notice, Section } from './ui'
-import { filmName, recipeConfig, RECIPES, SIMS, type Recipe } from './recipeData'
+import { Slider } from './Adjust'
+import { filmName, GRAIN, recipeConfig, recipeGrain, RECIPES, SIMS, type Recipe } from './recipeData'
 
 const sg = (v: number) => (v > 0 ? '+' : '') + v
 const NOT_ON_IV = ['nostalgic-neg', 'reala-ace']
@@ -40,7 +41,7 @@ export default function Recipes({ photo, film, active, onPick, onShow }: { photo
   )
 }
 
-export function RecipePanel({ recipe: r, shotOn, onAdjust }: { recipe: Recipe; shotOn: string | null; onAdjust: () => void }) {
+export function RecipePanel({ recipe: r, shotOn, grain, onGrain, onAdjust }: { recipe: Recipe; shotOn: string | null; grain: number; onGrain: (v: number) => void; onAdjust: () => void }) {
   const rows: [string, string][] = [['Film simulation', filmName(r.film)], ['Dynamic range', r.dr], ['Grain effect', r.grain || 'See source'], ['Color Chrome effect', r.cc || 'See source'], ['Color Chrome FX Blue', r.ccb || 'See source'],
     ['White balance', r.wb], ['WB shift', `${sg(r.r)} red, ${sg(r.b)} blue`], ['Highlight', sg(r.hi)], ['Shadow', sg(r.sh)], ...(/^(acros|mono)/.test(r.film) ? [] : [['Color', sg(r.col)] as [string, string]]), ['Sharpness', sg(r.sharp)], ['Clarity', sg(r.cl)], ['Exposure compensation', r.exp || 'See source']]
   return (
@@ -49,6 +50,10 @@ export function RecipePanel({ recipe: r, shotOn, onAdjust }: { recipe: Recipe; s
         {r.url ? <a className="link" href={r.url} target="_blank" rel="noreferrer">Read the recipe on Fuji X Weekly</a> : <p className="text-dim">One of Fujifilm's own simulations, with no other settings.</p>}
         {shotOn && shotOn === r.film && <div className="mt-3"><Notice>Your photo was already shot in {filmName(r.film)}, so only the other settings were added.</Notice></div>}
         <button className="btn mt-3" onClick={onAdjust}>Fine-tune the sliders</button>
+      </Section>
+      <Section title="Film grain">
+        {recipeGrain(r) ? <><Slider label="Grain strength" value={grain} min={0} max={100} reset={GRAIN} onChange={onGrain} />
+          <p className="mt-1 text-dim">0 is clean and 100 is the full grain of the recipe. Your setting stays for every recipe you choose.</p></> : <p className="text-dim">This recipe has no grain. You can add some in Adjust, under Effects.</p>}
       </Section>
       {r.url && <Section title="Settings for your camera">
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">{rows.map(([k, v]) => <div key={k} className="contents"><dt className="text-dim">{k}</dt><dd className="text-right">{v}</dd></div>)}</dl>

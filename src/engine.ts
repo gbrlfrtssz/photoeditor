@@ -249,12 +249,14 @@ function tone(p: Pic, c: Config): Pic {
 
 function finish(p: Pic, c: Config): Pic {
   const { width: w, height: h } = p, d = new Uint8ClampedArray(p.data)
-  let g: Float32Array | null = null, gw = 0, gh = 0
+  let g: Float32Array | null = null, gw = 0, gh = 0, soft = 1
   if (c.grain) {
-    const cells = 1600 / (1 + (c.grain_size / 100) * 2.5), long = Math.max(w, h)
+    // Cells finer than the picture's own pixels average out, as they do when a large photo is seen small.
+    const long = Math.max(w, h), fine = 3000 / (1 + (c.grain_size / 100) * 4), cells = Math.min(fine, long)
+    soft = Math.max(0.35, cells / fine)
     gw = Math.max(2, Math.round((w / long) * cells)); gh = Math.max(2, Math.round((h / long) * cells)); g = noiseGrid(gw, gh)
   }
-  const v = c.vignette / 100, amp = (c.grain / 100) * 0.11
+  const v = c.vignette / 100, amp = (c.grain / 100) * 0.11 * soft
   if (!g && !v) return { data: d, width: w, height: h }
   for (let y = 0, q = 0; y < h; y++) {
     const dy = ((y + 0.5) / h - 0.5) * 2, fy = clip(((y + 0.5) * gh) / h - 0.5, 0, gh - 1), y0 = Math.floor(fy), ty = fy - y0, r0 = y0 * gw, r1 = Math.min(y0 + 1, gh - 1) * gw
