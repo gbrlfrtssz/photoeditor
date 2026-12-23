@@ -9,7 +9,9 @@ export type Place = 'top' | 'middle' | 'bottom'
 export interface Shot { id: string; media: string; beats: number; motion: Motion; enter: Enter; fit: Fit; x: number; y: number; zoom: number; from: number }
 export interface Words { id: string; text: string; at: number; beats: number; style: Style; anim: Anim; place: Place; size: number }
 export interface Reel { shots: Shot[]; words: Words[]; pulse: boolean; look: string; bpm: number; start: number; volume: number }
-export interface Media { id: string; kind: 'photo' | 'clip'; name: string; width: number; height: number; duration: number; file: Blob; looked: Blob | null; bitmap: ImageBitmap | null; video: HTMLVideoElement | null; thumb: string; facts: string; film: string | null; graded: boolean; ai: boolean }
+export interface Media { id: string; kind: 'photo' | 'clip'; name: string; width: number; height: number; duration: number; file: Blob; looked: Blob | null; bitmap: ImageBitmap | null; video: HTMLVideoElement | null; thumb: string; facts: string; film: string | null; graded: boolean; ai: boolean
+  /** For a photo that was made to move: the photo and how its shot was, to go back to. */
+  still?: { media: string; motion: Motion; x: number; y: number; zoom: number } }
 export interface Music { name: string; buffer: AudioBuffer; bpm: number; beats: number[]; best: number; peaks: number[]; built: boolean }
 
 export const MOTIONS: [Motion, string][] = [['still', 'Still'], ['in', 'Push in'], ['out', 'Pull out'], ['left', 'Pan left'], ['right', 'Pan right'], ['up', 'Move up'], ['down', 'Move down']]

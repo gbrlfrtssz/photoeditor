@@ -62,7 +62,7 @@ export default function Timeline({ reel, media, music, g, sel, playhead, onSel, 
                   className={`absolute inset-y-1 cursor-grab touch-none overflow-hidden rounded-[3px] bg-raised bg-left bg-repeat-x outline-offset-[-2px] select-none ${on ? 'outline-2 outline-powder' : ''} ${held === s.id ? 'z-20 cursor-grabbing opacity-85' : ''}`}
                   style={{ left: at[i] * px + 1, width: s.beats * px - 2, backgroundImage: m && `url(${m.thumb})`, backgroundSize: 'auto 100%' }} onPointerDown={down('move', s.id, 0)}>
                   {s.enter !== 'cut' && <span aria-hidden className="absolute top-0 left-0 size-0 border-t-[11px] border-r-[11px] border-t-powder border-r-transparent" />}
-                  {(m?.kind === 'clip') && <span className="narrow absolute bottom-0.5 left-0.5 rounded-[2px] bg-black/75 px-1 text-[11px] text-white">{m.ai ? 'AI clip' : 'Clip'}</span>}
+                  {(m?.kind === 'clip') && <span className="narrow absolute bottom-0.5 left-0.5 rounded-[2px] bg-black/75 px-1 text-[11px] text-white">{m.still ? '3D' : m.ai ? 'AI clip' : 'Clip'}</span>}
                   <span className={handle} onPointerDown={down('size', s.id, s.beats)} />
                 </div>
               )

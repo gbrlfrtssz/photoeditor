@@ -7,7 +7,7 @@ const PATHS = {
   eye: 'M2.5 10S5.500 5 10 5s7.500 5 7.500 5-3 5-7.500 5-7.500-5-7.500-5zM10 7.800a2.200 2.200 0 1 0 0 4.400 2.200 2.200 0 0 0 0-4.400z',
   hand: 'M6.500 10V5.500a1.200 1.200 0 0 1 2.400 0V9 4.200a1.200 1.200 0 0 1 2.400 0V9 5a1.200 1.200 0 0 1 2.400 0v6c0 3-1.500 5.500-4.500 5.500-2.500 0-3.500-1.300-5.200-4.500-.6-1.300 1.200-2.200 2-1z',
   keys: 'M2.500 5.500h15v9h-15zM5 8.500h.5M8 8.500h.5M11 8.500h.5M14 8.500h.5M6.500 11.700h7', scope: 'M3 16V9l2.500-2 2 5 2.500-8 2.500 7 2-3L17 11v5z',
-  photo: 'M3 4.500h14v11H3zM3 13l4-4 3.500 3.500L13 10l4 3.500M13 7.500h.5', video: 'M3 5h9.500v10H3zM12.500 8.800 17 6.500v7l-4.500-2.300', close: 'M5 5l10 10M15 5 5 15',
+  photo: 'M3 4.500h14v11H3zM3 13l4-4 3.500 3.500L13 10l4 3.500M13 7.500h.5', video: 'M3 5h9.500v10H3zM12.500 8.800 17 6.500v7l-4.500-2.300', motion: 'M3 6h6M2 10h5M3 14h6M11 5.500h6v9h-6z', close: 'M5 5l10 10M15 5 5 15',
 }
 export type IconName = keyof typeof PATHS
 export const Icon = ({ name }: { name: IconName }) => <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={PATHS[name]} /></svg>

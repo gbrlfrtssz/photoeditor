@@ -12,7 +12,7 @@ export interface Brief { technique: string; idea: string; feedback: string }
 export interface Scene { prompt: string; seconds: number; before: string }
 /** Lengths are in seconds here; they become beats once the track is known. Words point at shots. */
 export interface PlanWords { text: string; shot: number; shots: number; style: Style; anim: Anim; place: Place }
-export interface Plan { shots: Shot[]; secs: number[]; words: PlanWords[]; track: string; from: number | null; look: string | null; pulse: boolean | null; caption: string; tags: string[]; scenes: Scene[]; music: string; why: string }
+export interface Plan { shots: Shot[]; secs: number[]; words: PlanWords[]; track: string; from: number | null; look: string | null; pulse: boolean | null; animate: boolean; caption: string; tags: string[]; scenes: Scene[]; music: string; why: string }
 /** Added to every prompt for a generated scene. He never wants to be seen in one. */
 export const UNSEEN = 'First-person view at eye level, filmed while walking. The person filming never appears: no face, hands, body, shadow or reflection. Vertical 9:16, natural movement, realistic light, no text or logos.'
 
@@ -39,12 +39,12 @@ shots, in playing order:
 - x, y: where the subject is, 0-100 of the picture's width and height. This decides the crop, so look carefully. zoom: 1 to 2.
 - motion: ${id(MOTIONS).join(', ')}. enter: ${id(ENTERS).join(', ')}. Mostly cut; use the others as accents, at most one in four, unless they ask for more.
 words: lines on screen. text: at most 8 words each, in the language of their quoted text, otherwise in English. If they give exact text, use it exactly. If they want no text, return none. If they ask for something technical about the photos, use only the camera settings listed above and never invent any. shot: index in shots where it appears, from 0. shots: how many shots it stays, at least 1.5 seconds. style: ${id(STYLES).join(', ')}, the same for all lines. anim: ${id(ANIMS).join(', ')}. place: ${id(PLACES).join(', ')}, away from the subject. Lines never overlap in time.
-music_start: the second of their own track to start at, only if they say so, otherwise null. look: the name of a film recipe only if they ask for one, exactly one of ${JSON.stringify([...RECIPES, ...SIMS].map((x) => x.name))}, otherwise null. pulse: true or false if they say whether pictures should bump on the beat, otherwise null.
+music_start: the second of their own track to start at, only if they say so, otherwise null. look: the name of a film recipe only if they ask for one, exactly one of ${JSON.stringify([...RECIPES, ...SIMS].map((x) => x.name))}, otherwise null. pulse: true or false if they say whether pictures should bump on the beat, otherwise null. animate: true only if they ask for photos that move by themselves, in 3D or like filmed video, otherwise false.
 scenes: 0 to 3 generated clips that would lift the reel and that they can make in an AI video tool, only if the reel gains from it or they ask for one. prompt: in English, one place, one action, light, time of day. Nobody in it may be the photographer. seconds: 3 to 6. before: the index in shots it goes in front of. The reel must also work without them.
 caption: the Instagram post text, natural and short, in the language of the reel. No invented facts about places, dates or gear. tags: 3 to 6 hashtags without #. music: one sentence on what kind of track suits it. why: two or three sentences on your choices, in the language they wrote in, saying plainly if some instruction could not be followed and why.
 
 Reply with only this JSON object:
-{"shots":[{"n":1,"seconds":1.5,"motion":"in","enter":"cut","fit":"fill","x":50,"y":50,"zoom":1}],"words":[{"text":"","shot":0,"shots":2,"style":"serif","anim":"beat","place":"middle"}],"track":"","music_start":null,"look":null,"pulse":null,"scenes":[{"prompt":"","seconds":4,"before":0}],"caption":"","tags":[""],"music":"","why":""}`, { images: ref ? [await contactSheet(media), ref.video.sheet] : [await contactSheet(media)], cache: false })
+{"shots":[{"n":1,"seconds":1.5,"motion":"in","enter":"cut","fit":"fill","x":50,"y":50,"zoom":1}],"words":[{"text":"","shot":0,"shots":2,"style":"serif","anim":"beat","place":"middle"}],"track":"","music_start":null,"look":null,"pulse":null,"animate":false,"scenes":[{"prompt":"","seconds":4,"before":0}],"caption":"","tags":[""],"music":"","why":""}`, { images: ref ? [await contactSheet(media), ref.video.sheet] : [await contactSheet(media)], cache: false })
   let shots = list(r.shots).slice(0, 120).flatMap((s) => {
     const m = media[Math.round(num(s?.n, 0, 999, 0)) - 1]
     return m ? [{ secs: num(s.seconds, 0.2, 20, 1.5), shot: newShot(m, { motion: m.kind === 'clip' ? 'still' : pick(s.motion, id(MOTIONS), 'in'), enter: pick(s.enter, id(ENTERS), 'cut'), fit: pick(s.fit, id(FITS), 'fill'), x: num(s.x, 0, 100, 50) / 100, y: num(s.y, 0, 100, 50) / 100, zoom: num(s.zoom, 1, 2, 1) }) }] : []
@@ -54,7 +54,7 @@ Reply with only this JSON object:
   else { const sum = shots.reduce((n, s) => n + s.secs, 0), k = seconds ? seconds / sum : Math.min(1, 60 / sum); shots.forEach((s) => { s.secs *= k }) }
   const words = list(r.words).slice(0, 20).flatMap((w) => { const text = str(w?.text); return text ? [{ text: text.slice(0, 120), shot: Math.round(num(w.shot, 0, shots.length - 1, 0)), shots: Math.round(num(w.shots, 1, 99, 2)), style: pick(w.style, id(STYLES), ref?.video.reading?.style ?? 'serif'), anim: pick(w.anim, id(ANIMS), ref?.video.reading?.anim ?? 'beat'), place: pick(w.place, id(PLACES), ref?.video.reading?.place ?? 'middle') }] : [] })
   return { shots: shots.map((s) => s.shot), secs: shots.map((s) => s.secs), words, track: pick(r.track, KITS.map((k) => k.name), KITS[0].name), from: own && typeof r.music_start === 'number' ? num(r.music_start, 0, music.buffer.duration, 0) : null,
-    look: pick(r.look, [...RECIPES, ...SIMS].map((x) => x.name), '') || null, pulse: typeof r.pulse === 'boolean' ? r.pulse : null,
+    look: pick(r.look, [...RECIPES, ...SIMS].map((x) => x.name), '') || null, pulse: typeof r.pulse === 'boolean' ? r.pulse : null, animate: r.animate === true,
     caption: str(r.caption), tags: strs(r.tags, 8).map((t) => t.replace(/[#\s]/g, '')), music: str(r.music), why: str(r.why),
     scenes: list(r.scenes).slice(0, 3).map((s) => ({ prompt: str(s?.prompt), seconds: num(s?.seconds, 2, 10, 4), before: shots[Math.round(num(s?.before, 0, shots.length - 1, 0))].shot.id })).filter((s) => s.prompt) }
 }

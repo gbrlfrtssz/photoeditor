@@ -11,6 +11,7 @@ import { recorder, record, type Recorder } from './recorder'
 import { findEnds, openReference, pattern, readReference, type RefVideo } from './reference'
 import { ANIMS, empty, ENTERS, FITS, grid, LIMIT, MOTIONS, newShot, newWords, PLACES, quickCut, starts, STYLES, total, type Media, type Music, type Reel, type Shot, type Words } from './model'
 import { KITS, makeTrack, playInto, readMusic, respace } from './music'
+import { bake, hasPlants, open3d, plants, START, type Incoming, type Job } from '../motion/session'
 import { makeVideo } from './render'
 import Timeline, { type Sel } from './Timeline'
 
@@ -36,7 +37,7 @@ const HINTS: Record<Topic, [string, string]> = {
   idea: ['What it should feel like', 'The story or the mood, in your own words. For example: calm, like walking alone at night after the rain.'],
   tip: ['What do you want feedback on?', 'Optional. Leave it empty and Claude says what it would change in the reel you have now.'] }
 
-export default function VideoEditor({ shown, grain, openPhoto }: { shown: boolean; grain: number; openPhoto: (() => Promise<File>) | null }) {
+export default function VideoEditor({ shown, grain, openPhoto, incoming, onAnimate }: { shown: boolean; grain: number; openPhoto: (() => Promise<File>) | null; incoming: Incoming | null; onAnimate: (j: Job) => void }) {
   const [reel, setReel] = useState<Reel>(empty), [media, setMedia] = useState<Media[]>([]), [music, setMusic] = useState<Music | null>(null)
   const [sel, setSel] = useState<Sel>(null), [tab, setTab] = useState<Tab>('create'), [playing, setPlaying] = useState(false), [guides, setGuides] = useState(false)
   const [topic, setTopic] = useState<Topic>('technique'), [notes, setNotes] = useState(readNotes), [seconds, setSeconds] = useState('0')
@@ -123,7 +124,7 @@ export default function VideoEditor({ shown, grain, openPhoto }: { shown: boolea
     if (rest.length) queue.current = queue.current.then(() => work('Opening your files…', async () => {
       const bad: string[] = []
       for (const [i, f] of rest.entries()) {
-        if (live.current.media.length >= LIMIT) { bad.push(`A reel holds up to ${LIMIT} files. The rest were left out.`); break }
+        if (live.current.media.filter((m) => !m.still).length >= LIMIT) { bad.push(`A reel holds up to ${LIMIT} files. The rest were left out.`); break }
         setBusy(`Opening ${i + 1} of ${rest.length}…`)
         try {
           let m = await openMedia(f, o.graded)
@@ -172,18 +173,20 @@ export default function VideoEditor({ shown, grain, openPhoto }: { shown: boolea
   const create = (feedback = '') => work('Claude is looking at your pictures…', async () => {
     const own = live.current.music && !live.current.music.built ? live.current.music : null, track = sounding() ?? own, secs = Number(seconds), copy = ref && { video: ref, shots: pattern(ref, secs || Math.min(ref.secs, 60)) }
     setBusy('Claude is planning the reel. This can take a minute…')
-    const p = await direct(live.current.media, { technique: notes.technique, idea: notes.idea, feedback }, secs, track, copy)
+    const p = await direct(live.current.media.filter((m) => !m.still), { technique: notes.technique, idea: notes.idea, feedback }, secs, track, copy)
     let m = track
     if (!m) { setBusy('Making a track…'); const now = live.current.music; m = now?.name === p.track && now.built ? now : await makeTrack(KITS.find((k) => k.name === p.track)!) }
     if (ref && useColours) colours.current = ref.colours
     arrange(p.shots.map((shot, i) => ({ shot, secs: p.secs[i] })), m, { fromStart: !!sounding(), from: sounding() ? null : p.from, words: (s, b) => layWords(p.words, s, b), look: p.look ?? lookOf(), pulse: p.pulse })
     setPlan(p); setTips(null)
+    if (p.animate || move3d) { await queue.current; await animate() }
   })
   const quick = () => work('Cutting…', async () => {
-    const m = sounding() ?? live.current.music ?? await makeTrack(KITS[0]), files = live.current.media, secs = Number(seconds)
+    const m = sounding() ?? live.current.music ?? await makeTrack(KITS[0]), files = live.current.media.filter((m) => !m.still), secs = Number(seconds)
     if (ref && useColours) colours.current = ref.colours
     if (ref) arrange(follow(pattern(ref, secs || Math.min(ref.secs, 60)), files.map((f) => newShot(f, { fit: ref.reading?.fit ?? 'fill' }))), m, { fromStart: !!sounding(), look: lookOf() })
     else { const s = quickCut(files, secs || Math.min(30, Math.max(8, files.length * 1.1)), m.bpm); arrange(s.map((shot) => ({ shot, secs: (shot.beats * 60) / m.bpm })), m, {}) }
+    if (move3d) { await queue.current; await animate() }
   })
   const [cutting, setCutting] = useState<File | null>(null), [rec, setRec] = useState<Recorder>(null), [recording, setRecording] = useState(''), recStop = useRef<AbortController | null>(null)
   useEffect(() => { recorder().then(setRec); return () => recStop.current?.abort() }, [])
@@ -193,6 +196,41 @@ export default function VideoEditor({ shown, grain, openPhoto }: { shown: boolea
     try { setCutting(await record(rec.api, setRecording, c.signal)) } catch (e) { if ((e as Error).name !== 'AbortError') setError((e as Error).message) } finally { setRecording('') }
   }
   const install = () => rec && rec.kind !== 'record' && rec.api.install[rec.kind === 'open' ? 'open' : 'request']!().then(() => recorder().then(setRec), () => setError('Claude could not install the app here. Use Install as app in the menu of this artifact.'))
+  // ---------- photos that move ----------
+  const [move3d, setMove3d] = useState(false), baking = useRef<AbortController | null>(null), [canStop, setCanStop] = useState(false)
+  const isPhoto = (s: Shot) => live.current.byId.get(s.media)?.kind === 'photo'
+  const swap = async (id: string, file: File) => {
+    const s = live.current.reel.shots.find((x) => x.id === id), from = s && live.current.byId.get(s.media)
+    if (!s || !from) return null
+    const m = await openMedia(file)
+    m.name = from.name; m.still = from.still ?? { media: from.id, motion: s.motion, x: s.x, y: s.y, zoom: s.zoom }
+    live.current.media = [...live.current.media, m]; live.current.byId.set(m.id, m); setMedia(live.current.media)
+    return m
+  }
+  const put = (made: Map<string, Media>, key = '') => edit((r) => ({ ...r, shots: r.shots.map((s) => { const m = made.get(s.id); return m ? { ...s, media: m.id, motion: 'still' as const, from: 0, x: 0.5, y: 0.5, zoom: 1 } : s }) }), key)
+  /** Gives every photo shot of up to 3 seconds its own camera move, following the movement it already had. */
+  const animate = async () => {
+    const c = (baking.current = new AbortController()), made = new Map<string, Media>(), { reel, g } = live.current, at = starts(reel), secs = (i: number) => g.time(at[i + 1]) - g.time(at[i])
+    const list = reel.shots.map((s, i) => ({ s, i })).filter(({ s, i }) => isPhoto(s) && secs(i) <= 3.05)
+    if (!list.length) throw new Error(reel.shots.some(isPhoto) ? 'Only photo shots of up to 3 seconds can move. Make the shots shorter first.' : 'There are no photo shots to animate.')
+    setCanStop(true)
+    try {
+      for (const [n, { s, i }] of list.entries()) {
+        const m = live.current.byId.get(s.media)!, say = (t: string) => setBusy(`Making photo ${n + 1} of ${list.length} move. ${t}`)
+        say('')
+        const scene = await open3d(m.looked ?? m.file, say), mask = plants(scene)
+        try {
+          const move = ({ in: 'forward', out: 'back', left: 'left', right: 'right', up: 'forward', down: 'back', still: 'still' } as const)[s.motion], fill = s.fit === 'fill'
+          const file = await bake(scene, { ...START, move, distance: 45, walk: 25, wind: hasPlants(mask) ? 35 : 0, secs: Math.min(3, Math.max(0.3, secs(i) + 0.05)), shape: fill ? 9 / 16 : 'original', centre: fill ? [s.x, s.y] : null, tight: fill ? s.zoom : 1, focus: scene.middle }, mask, () => {}, c.signal)
+          const k = await swap(s.id, file); if (k) made.set(s.id, k)
+        } finally { scene.photo.close() }
+      }
+    } catch (e) { if ((e as Error).name !== 'AbortError') throw e } finally { setCanStop(false); if (made.size) put(made) }
+  }
+  const back = () => { const o = file?.still; if (shot && o && byId.has(o.media)) setShot({ media: o.media, motion: o.motion, x: o.x, y: o.y, zoom: o.zoom, from: 0 }) }
+  const inMotion = () => { const m = file?.still ? byId.get(file.still.media) : file; if (!shot || !m || m.kind !== 'photo') return; const o = file?.still ?? shot, len = g.time(at[index + 1]) - g.time(at[index]); stop(); onAnimate({ file: m.looked ?? m.file, name: m.name, shot: shot.id, shape: shot.fit === 'fill' ? 9 / 16 : 'original', centre: shot.fit === 'fill' ? [o.x, o.y] : null, tight: shot.fit === 'fill' ? o.zoom : 1, secs: Math.min(3, Math.max(1, Math.ceil(len * 2) / 2)) }) }
+  useEffect(() => { if (incoming) work('Adding the clip…', async () => { const m = incoming.shot ? await swap(incoming.shot, incoming.file) : null; if (m && incoming.shot) put(new Map([[incoming.shot, m]])); else add([incoming.file]) }) }, [incoming])
+
   const study = (f: File, from: number, to: number) => work('Reading the reference video…', async () => {
     setCutting(null)
     const r = await openReference(f, (p) => setBusy(`Reading the reference video, ${Math.round(p * 100)}%…`), from, to)
@@ -253,7 +291,7 @@ export default function VideoEditor({ shown, grain, openPhoto }: { shown: boolea
   }, [])
   const shownRef = useRef(shown); shownRef.current = shown
 
-  const photos = media.filter((m) => m.kind === 'photo').length, clips = media.length - photos, some = reel.shots.length > 0
+  const photos = media.filter((m) => m.kind === 'photo').length, clips = media.filter((m) => m.kind === 'clip' && !m.still).length, some = reel.shots.length > 0
   const inherit = openPhoto && <button className="link" disabled={!!busy} onClick={() => work('Getting your photo…', async () => add([await openPhoto()], { graded: true }))}>Add the photo open in the Photo tab, with its edit</button>
   const tabs: [Tab, string][] = [['create', 'Create'], ['shot', 'Shot'], ['text', 'Text'], ['music', 'Music']]
   return (
@@ -293,7 +331,7 @@ export default function VideoEditor({ shown, grain, openPhoto }: { shown: boolea
         <aside className="flex min-h-0 flex-col border-line bg-panel max-lg:order-3 max-lg:border-t lg:border-l">
           <div className="relative flex shrink-0 border-b border-line" role="tablist" aria-label="Reel">{tabs.map(([t, n]) => <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={`flex-1 border-b-2 py-2.5 focus-visible:outline-offset-[-2px] ${tab === t ? 'border-powder' : 'border-transparent text-dim hover:text-ink'}`}>{n}</button>)}</div>
           <div className="min-h-0 flex-1 overflow-y-auto p-4" role="tabpanel">
-            {some && (busy ? <div className="mb-4"><Busy>{busy}</Busy></div> : error && <div className="mb-4"><Notice bad>{error}</Notice></div>)}
+            {some && (busy ? <div className="mb-4"><Busy>{busy}</Busy>{canStop && <button className="link mt-1" onClick={() => baking.current?.abort()}>Stop, and keep the ones that are ready</button>}</div> : error && <div className="mb-4"><Notice bad>{error}</Notice></div>)}
             {tab === 'create' && <>
               <Section title="Photos and clips">
                 <p className="mb-2 text-dim">{media.length ? `${photos} ${photos === 1 ? 'photo' : 'photos'}${clips ? `, ${clips} ${clips === 1 ? 'clip' : 'clips'}` : ''}. Drag them in the timeline to change the order.` : 'Nothing added yet.'}</p>
@@ -329,6 +367,7 @@ export default function VideoEditor({ shown, grain, openPhoto }: { shown: boolea
                     <button className="btn mt-4 w-full" disabled={!!busy} onClick={() => create(tips.tips.map((t) => `${t.title}: ${t.text}`).join(' '))}>Remake the reel with this feedback</button></div>}
                 </> : <>
                   <div className="mt-2 flex items-center justify-between"><span className="text-dim">Length</span><Segments label="Length" value={seconds} options={[['0', 'Auto'], ['10', '10 s'], ['15', '15 s'], ['20', '20 s'], ['30', '30 s']]} onChange={setSeconds} /></div>
+                  <label className="mt-2 flex items-center gap-2"><input type="checkbox" className="accent-powder" checked={move3d} onChange={(e) => setMove3d(e.target.checked)} />Make the photos move in 3D</label>
                   <button className="btn-main mt-3 w-full py-2" disabled={!media.length || !!busy} onClick={() => create()}>{ref ? 'Create the reel in this style' : 'Create the reel with Claude'}</button>
                   <button className="btn mt-2 w-full" disabled={!media.length || !!busy} onClick={quick}>{ref ? 'Copy only its cuts, without AI' : 'Quick cut, without AI'}</button>
                   <p className="mt-2 text-dim">{media.length ? 'Claude follows both Technique and Idea. The new reel replaces the one you have, and Undo brings it back.' : 'Add photos first.'}</p>
@@ -337,8 +376,12 @@ export default function VideoEditor({ shown, grain, openPhoto }: { shown: boolea
               {plan && <PlanView plan={plan} busy={!!busy} onClip={(s, f) => { add(f, { ai: true, before: s.before }); setPlan((p) => p && { ...p, scenes: p.scenes.filter((x) => x !== s) }) }} />}
               <Section title="Look">
                 <Pick label="Film recipe" value={reel.look} options={[['', 'None, as the files are'], ...(ref || reel.look === REFERENCE ? [[REFERENCE, 'Colours of the reference video'] as [string, string]] : []), ...[...RECIPES, ...SIMS].map((r) => [r.name, r.name] as [string, string])]} onChange={(look) => { if (look === REFERENCE && ref) colours.current = ref.colours; edit((r) => ({ ...r, look })); relook(look) }} />
-                <p className="mt-2 text-dim">Goes on every photo. Clips, and photos brought from the Photo tab, stay as they are.</p>
+                <p className="mt-2 text-dim">Goes on every photo. Clips, moving photos, and photos brought from the Photo tab, stay as they are.</p>
                 <label className="mt-3 flex items-center gap-2"><input type="checkbox" className="accent-powder" checked={reel.pulse} onChange={(e) => edit((r) => ({ ...r, pulse: e.target.checked }))} />Small bump on every beat</label>
+              </Section>
+              <Section title="Moving photos">
+                <p className="mb-2 text-dim">Turns the photos into short filmed shots, with depth, a walking camera and wind on green plants. Up to 3 seconds each.</p>
+                <button className="btn" disabled={!!busy || !reel.shots.some(isPhoto)} onClick={() => work('Loading the depth model…', animate)}>Make all photos move</button>
               </Section>
             </>}
             {tab === 'shot' && (shot && file ? <>
@@ -354,8 +397,12 @@ export default function VideoEditor({ shown, grain, openPhoto }: { shown: boolea
                 </div>
                 {shot.fit === 'fill' && <p className="mt-2 text-dim">Drag the picture to choose what stays in frame.</p>}
                 {file.kind === 'clip' && g.time(at[index + 1]) - g.time(at[index]) > file.duration - shot.from + 0.05 && <div className="mt-2"><Notice>The clip ends before the shot does, so its last picture holds. Make the shot shorter, or start the clip earlier.</Notice></div>}
-                {file.kind === 'clip' && <label className="mt-3 flex items-center gap-2"><input type="checkbox" className="accent-powder" checked={file.ai} onChange={(e) => setMedia(media.map((m) => (m.id === file.id ? { ...m, ai: e.target.checked } : m)))} />Made with AI</label>}
+                {file.kind === 'clip' && !file.still && <label className="mt-3 flex items-center gap-2"><input type="checkbox" className="accent-powder" checked={file.ai} onChange={(e) => setMedia(media.map((m) => (m.id === file.id ? { ...m, ai: e.target.checked } : m)))} />Made with AI</label>}
               </Section>
+              {(file.kind === 'photo' || file.still) && <Section title="Moving photo">
+                <p className="mb-2 text-dim">{file.still ? 'This photo moves in 3D.' : 'Walk into the photo, step back, slide sideways, or let the wind move its flowers.'}</p>
+                <div className="flex flex-wrap gap-2"><button className="btn" disabled={!!busy} onClick={inMotion}>{file.still ? 'Change the movement' : 'Make it move in 3D'}</button>{file.still && <button className="btn" onClick={back}>Back to the still photo</button>}</div>
+              </Section>}
               <Section title="Arrange"><div className="flex flex-wrap gap-2">
                 <button className="btn" disabled={!index} onClick={() => shift(-1)}>Move earlier</button><button className="btn" disabled={index === reel.shots.length - 1} onClick={() => shift(1)}>Move later</button>
                 <button className="btn" onClick={() => edit((r) => ({ ...r, shots: [...r.shots.slice(0, index + 1), { ...shot, id: crypto.randomUUID() }, ...r.shots.slice(index + 1)] }))}>Duplicate</button><button className="btn" onClick={drop}>Remove shot</button>

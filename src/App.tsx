@@ -16,6 +16,8 @@ import Scope, { usePixels } from './Scope'
 import Stage, { FIT, useEdited, zoomBy, type View, type Zoom } from './Stage'
 import { Busy, Notice } from './ui'
 import { useHistory } from './useHistory'
+import MotionEditor from './motion/MotionEditor'
+import type { Incoming, Job } from './motion/session'
 import VideoEditor from './video/VideoEditor'
 import type { Analysis, Config, Direction, Mask, Measured, Photo, Reading, Reference, Report } from './types'
 
@@ -53,7 +55,7 @@ export default function App() {
   const [maskId, setMaskId] = useState<string | null>(null)
   const [showMask, setShowMask] = useState(true)
   const [brush, setBrush] = useState<Brush>({ on: false, size: 0.06, feather: 60, erase: false })
-  const [space, setSpace] = useState<'photo' | 'video'>('photo'), [visited, setVisited] = useState(false)
+  const [space, setSpace] = useState<'photo' | 'motion' | 'video'>('photo'), [visited, setVisited] = useState(false), [moved, setMoved] = useState(false), [job, setJob] = useState<Job | null>(null), [incoming, setIncoming] = useState<Incoming | null>(null)
   const [left, setLeft] = useState(true), [right, setRight] = useState(true), [focus, setFocus] = useState(false), [scope, setScope] = useState(() => innerWidth >= 640)
   const [dock, setDock] = useState<number | null>(null), [dragging, setDragging] = useState(false)
   const [zoom, setZoom] = useState<Zoom>(FIT), [hand, setHand] = useState(false), [peek, setPeek] = useState(false)
@@ -274,7 +276,7 @@ export default function App() {
     <footer className="flex h-11 shrink-0 items-center border-t border-line bg-raven px-2">
       <span className="flex-1" />
       <nav aria-label="Workspace" className="flex h-full">
-        {([['photo', 'Photo'], ['video', 'Video']] as const).map(([v, n]) => <button key={v} aria-current={space === v ? 'page' : undefined} onClick={() => { setSpace(v); setExporting(false); if (v === 'video') setVisited(true) }} className={`relative flex items-center gap-2 px-5 transition-colors focus-visible:outline-offset-[-2px] ${space === v ? 'text-powder' : 'text-dim hover:text-ink'}`}><Icon name={v} />{n}{space === v && <span className="absolute inset-x-3 top-0 h-0.5 bg-powder" />}</button>)}
+        {([['photo', 'Photo'], ['motion', 'Motion'], ['video', 'Video']] as const).map(([v, n]) => <button key={v} aria-current={space === v ? 'page' : undefined} onClick={() => { setSpace(v); setExporting(false); if (v === 'video') setVisited(true); if (v === 'motion') setMoved(true) }} className={`relative flex items-center gap-2 px-5 transition-colors focus-visible:outline-offset-[-2px] ${space === v ? 'text-powder' : 'text-dim hover:text-ink'}`}><Icon name={v} />{n}{space === v && <span className="absolute inset-x-3 top-0 h-0.5 bg-powder" />}</button>)}
       </nav>
       <span className="flex flex-1 justify-end"><IconButton icon="keys" label="Keyboard shortcuts" keys="?" onClick={() => setHelp(true)} /></span>
     </footer>
@@ -283,10 +285,12 @@ export default function App() {
   const dialog = help && <Shortcuts reel={space === 'video'} onClose={() => setHelp(false)} />
 
   // The video workspace stays alive while you go back to the photo, so nothing in it is lost.
-  const video = visited && <VideoEditor key="video" shown={space === 'video'} grain={grain} openPhoto={photo ? async () => new File([await run<Blob>('export', { config: cfg, type: 'image/jpeg', quality: 0.95 })], photo.name.replace(/\.\w+$/, '') + '.jpg', { type: 'image/jpeg' }) : null} />
+  const openPhoto = photo ? async () => new File([await run<Blob>('export', { config: cfg, type: 'image/jpeg', quality: 0.95 })], photo.name.replace(/\.\w+$/, '') + '.jpg', { type: 'image/jpeg' }) : null
+  const video = visited && <VideoEditor key="video" shown={space === 'video'} grain={grain} openPhoto={openPhoto} incoming={incoming} onAnimate={(j) => { setMoved(true); setJob(j); setSpace('motion') }} />
+  const motion = moved && <MotionEditor key="motion" shown={space === 'motion'} job={job} openPhoto={openPhoto} onReel={(f, shot) => { setVisited(true); setIncoming({ file: f, shot }); setSpace('video') }} />
 
-  if (space === 'video') return <div className="shell" {...dropProps}>{file}{video}{bottom}{dialog}</div>
-  if (!photo) return <div className="shell" {...dropProps}>{file}{video}<Start over={over} uploading={uploading} error={errors.upload} onOpen={() => input.current?.click()} />{bottom}{dialog}</div>
+  if (space !== 'photo') return <div className="shell" {...dropProps}>{file}{video}{motion}{bottom}{dialog}</div>
+  if (!photo) return <div className="shell" {...dropProps}>{file}{video}{motion}<Start over={over} uploading={uploading} error={errors.upload} onOpen={() => input.current?.click()} />{bottom}{dialog}</div>
 
   const nav = (on: boolean) => `flex w-full items-center justify-between gap-2 rounded-[5px] px-3 py-2 text-left transition-colors max-lg:justify-center max-lg:rounded-none max-lg:border-b-2 max-lg:px-1 max-lg:text-[13px] max-lg:[font-stretch:84%] ${on ? 'bg-raised text-powder max-lg:border-powder max-lg:bg-transparent' : 'hover:bg-raised/60 max-lg:border-transparent'}`
   const replace = <><button className="link" disabled={uploading} onClick={() => input.current?.click()}>{uploading ? 'Opening…' : 'Replace'}</button><button className="link" onClick={removePhoto}>Remove</button></>
@@ -387,7 +391,7 @@ export default function App() {
           </div>
         </aside>
       </div>
-      {video}{bottom}{dropping}{dialog}
+      {video}{motion}{bottom}{dropping}{dialog}
     </div>
   )
 }
