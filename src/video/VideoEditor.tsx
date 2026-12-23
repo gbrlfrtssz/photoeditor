@@ -4,9 +4,10 @@ import { IconButton, Segments } from '../chrome'
 import { downloadsReady } from '../claude'
 import { RECIPES, SIMS } from '../recipeData'
 import { Busy, Notice, Section } from '../ui'
-import { direct, TOPICS, UNSEEN, type Plan, type Scene, type Topic } from './director'
+import { direct, follow, layWords, review, toBeats, TOPICS, UNSEEN, type Plan, type Scene, type Tips, type Topic } from './director'
 import { draw, loadFonts } from './draw'
-import { dress, openMedia, release } from './media'
+import { dress, openMedia, REFERENCE, release } from './media'
+import { openReference, pattern, readReference, type RefVideo } from './reference'
 import { ANIMS, empty, ENTERS, FITS, grid, LIMIT, MOTIONS, newShot, newWords, PLACES, quickCut, starts, STYLES, total, type Media, type Music, type Reel, type Shot, type Words } from './model'
 import { KITS, makeTrack, playInto, readMusic, respace } from './music'
 import { makeVideo } from './render'
@@ -27,25 +28,34 @@ function Copy({ text, children }: { text: string; children: ReactNode }) {
   return <button className="link" onClick={() => navigator.clipboard.writeText(text).then(() => say('Copied'), () => say('Select the text and press Ctrl+C')).then(() => setTimeout(() => say(''), 2500))}>{said || children}</button>
 }
 
+type Notes = Record<Topic, string>
+const readNotes = (): Notes => { try { const n = JSON.parse(localStorage.getItem('reel-notes') ?? '{}'); return { technique: String(n.technique ?? ''), idea: String(n.idea ?? ''), tip: String(n.tip ?? '') } } catch { return { technique: '', idea: '', tip: '' } } }
+const HINTS: Record<Topic, [string, string]> = {
+  technique: ['How it should be made', 'Seconds per photo, order, rhythm, transitions, text, music, film recipe. For example: 1 second per photo, start with the temple, whip pans, no text.'],
+  idea: ['What it should feel like', 'The story or the mood, in your own words. For example: calm, like walking alone at night after the rain.'],
+  tip: ['What do you want feedback on?', 'Optional. Leave it empty and Claude says what it would change in the reel you have now.'] }
+
 export default function VideoEditor({ shown, grain, openPhoto }: { shown: boolean; grain: number; openPhoto: (() => Promise<File>) | null }) {
   const [reel, setReel] = useState<Reel>(empty), [media, setMedia] = useState<Media[]>([]), [music, setMusic] = useState<Music | null>(null)
   const [sel, setSel] = useState<Sel>(null), [tab, setTab] = useState<Tab>('create'), [playing, setPlaying] = useState(false), [guides, setGuides] = useState(false)
-  const [topic, setTopic] = useState<Topic>('photos'), [brief, setBrief] = useState(''), [seconds, setSeconds] = useState('15')
+  const [topic, setTopic] = useState<Topic>('technique'), [notes, setNotes] = useState(readNotes), [seconds, setSeconds] = useState('0')
+  const [ref, setRef] = useState<RefVideo | null>(null), [useSound, setUseSound] = useState(true), [useColours, setUseColours] = useState(true), [tips, setTips] = useState<Tips | null>(null)
   const [busy, setBusy] = useState(''), [error, setError] = useState(''), [plan, setPlan] = useState<Plan | null>(null), [over, setOver] = useState(false), [exporting, setExporting] = useState(false)
   const byId = useMemo(() => new Map(media.map((m) => [m.id, m])), [media]), g = useMemo(() => grid(reel, music), [reel.start, reel.bpm, music]), at = starts(reel), dur = g.time(total(reel))
   const live = useRef({ reel, g, byId, music, dur, media }); live.current = { reel, g, byId, music, dur, media }
 
   // ---------- undo ----------
-  const past = useRef<Reel[]>([]), next = useRef<Reel[]>([]), last = useRef({ key: '', at: 0 })
+  type Was = { reel: Reel; music: Music | null }
+  const past = useRef<Was[]>([]), next = useRef<Was[]>([]), last = useRef({ key: '', at: 0 })
   const edit = useCallback((f: (r: Reel) => Reel, key = '') => {
     const r = live.current.reel, n = f(r)
     if (n === r) return
-    if (!key || key !== last.current.key || Date.now() - last.current.at > 900) { past.current.push(r); if (past.current.length > 100) past.current.shift() }
+    if (!key || key !== last.current.key || Date.now() - last.current.at > 900) { past.current.push({ reel: r, music: live.current.music }); if (past.current.length > 100) past.current.shift() }
     last.current = { key, at: Date.now() }; next.current = []
     live.current.reel = n
     setReel(n)
   }, [])
-  const step = (from: Reel[], to: Reel[]) => { const r = from.pop(); if (!r) return; to.push(live.current.reel); last.current.key = ''; const have = live.current.byId, clean = { ...r, shots: r.shots.filter((s) => have.has(s.media)) }; if (clean.look !== live.current.reel.look) relook(clean.look); setReel(clean) }
+  const step = (from: Was[], to: Was[]) => { const was = from.pop(); if (!was) return; const r = was.reel; to.push({ reel: live.current.reel, music: live.current.music }); live.current.music = was.music; setMusic(was.music); last.current.key = ''; const have = live.current.byId, clean = { ...r, shots: r.shots.filter((s) => have.has(s.media)) }; if (clean.look !== live.current.reel.look) relook(clean.look); setReel(clean) }
   const undo = () => step(past.current, next.current), redo = () => step(next.current, past.current)
 
   // ---------- playing ----------
@@ -118,7 +128,7 @@ export default function VideoEditor({ shown, grain, openPhoto }: { shown: boolea
           let m = await openMedia(f, o.graded)
           if (o.ai) m.ai = true
           const look = live.current.reel.look
-          if (look) { const d = await dress(m, look, grain); if (d !== m) { m.bitmap?.close(); URL.revokeObjectURL(m.thumb); m = d } }
+          if (look) { const d = await dress(m, look, grain, colours.current); if (d !== m) { m.bitmap?.close(); URL.revokeObjectURL(m.thumb); m = d } }
           live.current.media = [...live.current.media, m]; live.current.byId.set(m.id, m)
           setMedia(live.current.media)
           edit((r) => { const s = newShot(m, m.kind === 'clip' ? { beats: Math.max(1, Math.min(o.before ? 12 : 8, Math.floor(live.current.g.beat(m.duration)))) } : { motion: (['in', 'left', 'out', 'right'] as const)[r.shots.length % 4] }), k = o.before ? r.shots.findIndex((x) => x.id === o.before) : -1; return { ...r, shots: k < 0 ? [...r.shots, s] : [...r.shots.slice(0, k), s, ...r.shots.slice(k)], words: k < 0 ? r.words : r.words.map((w) => w.at > starts(r)[k] || (w.at === starts(r)[k] && k > 0) ? { ...w, at: w.at + s.beats } : w) } }, 'add')
@@ -128,12 +138,12 @@ export default function VideoEditor({ shown, grain, openPhoto }: { shown: boolea
     }))
   }
   const loadMusic = (f: File) => work('Finding the beat…', async () => useTrack(await readMusic(f)))
-  const useTrack = (m: Music) => { live.current.music = m; setMusic(m); edit((r) => ({ ...r, start: m.best, bpm: Math.round(m.bpm) })) }
+  const useTrack = (m: Music) => { edit((r) => ({ ...r, start: m.best, bpm: Math.round(m.bpm) })); setTrack(m) }
   const relook = (look: string) => { queue.current = queue.current.then(() => work('Applying the look…', async () => {
     for (const [i, m] of live.current.media.entries()) {
       if (m.kind !== 'photo' || m.graded) continue
       setBusy(`Applying the look, ${i + 1} of ${live.current.media.length}…`)
-      const d = await dress(m, look, grain)
+      const d = await dress(m, look, grain, colours.current)
       live.current.media = live.current.media.map((x) => (x.id === d.id ? d : x))
       setMedia(live.current.media)
       const old = m.bitmap; setTimeout(() => { old?.close(); URL.revokeObjectURL(m.thumb) }, 1500)
@@ -141,16 +151,57 @@ export default function VideoEditor({ shown, grain, openPhoto }: { shown: boolea
   })) }
   const remove = (id: string) => { const m = byId.get(id); if (!m) return; edit((r) => ({ ...r, shots: r.shots.filter((s) => s.media !== id) })); live.current.media = media.filter((x) => x.id !== id); setMedia(live.current.media); setSel(null); setTimeout(() => release(m), 500) }
 
+  const colours = useRef<Blob | null>(null)
+
   // ---------- making the edit ----------
-  const ready = async () => { if (!live.current.music) { setBusy('Making a track…'); useTrack(await makeTrack(KITS[0])) } return live.current.music!.bpm }
-  const arrange = (shots: Shot[], words: Words[]) => { edit((r) => ({ ...r, shots, words })); setSel(null); time.current = 0 }
-  const create = () => work('Claude is looking at your pictures…', async () => {
-    const bpm = await ready()
+  const note = (t: Topic, v: string) => setNotes((n) => { const x = { ...n, [t]: v }; try { localStorage.setItem('reel-notes', JSON.stringify(x)) } catch { /* private window */ } return x })
+  const setTrack = (m: Music) => { live.current.music = m; setMusic(m) }
+  /** Seconds to beats on the track that will play, then everything goes in as one step that Undo takes back. */
+  const arrange = (list: { shot: Shot; secs: number }[], track: Music, o: { fromStart?: boolean; from?: number | null; words?: (shots: Shot[], beat: number) => Words[]; look?: string; pulse?: boolean | null }) => {
+    const near = o.from == null ? null : { ...track, best: track.beats.reduce((b, t, i) => (Math.abs(t - o.from!) < Math.abs(track.beats[b] - o.from!) ? i : b), 0) }
+    const r = toBeats(list.map((x) => x.secs), near ?? track, !!o.fromStart), shots = list.map((x, i) => ({ ...x.shot, beats: r.beats[i] })), sum = r.beats.reduce((a, b) => a + b, 0)
+    const words = o.words?.(shots, 60 / r.music.bpm) ?? live.current.reel.words.filter((w) => w.at + w.beats <= sum), look = o.look ?? live.current.reel.look, changed = look !== live.current.reel.look
+    edit((x) => ({ ...x, shots, words, start: r.start, bpm: Math.round(r.music.bpm), look, pulse: o.pulse ?? x.pulse }))
+    setTrack({ ...r.music, best: track.best * Math.round(r.music.bpm / track.bpm) })
+    setSel(null); time.current = 0
+    if (changed) relook(look)
+  }
+  const sounding = () => (ref?.music && useSound ? ref.music : null)
+  const lookOf = () => (ref && useColours ? REFERENCE : undefined)
+  const create = (feedback = '') => work('Claude is looking at your pictures…', async () => {
+    const own = live.current.music && !live.current.music.built ? live.current.music : null, track = sounding() ?? own, secs = Number(seconds), copy = ref && { video: ref, shots: pattern(ref, secs || Math.min(ref.secs, 60)) }
     setBusy('Claude is planning the reel. This can take a minute…')
-    const p = await direct(live.current.media, topic, brief, Number(seconds), bpm)
-    arrange(p.shots, p.words); setPlan(p)
+    const p = await direct(live.current.media, { technique: notes.technique, idea: notes.idea, feedback }, secs, track, copy)
+    let m = track
+    if (!m) { setBusy('Making a track…'); const now = live.current.music; m = now?.name === p.track && now.built ? now : await makeTrack(KITS.find((k) => k.name === p.track)!) }
+    if (ref && useColours) colours.current = ref.colours
+    arrange(p.shots.map((shot, i) => ({ shot, secs: p.secs[i] })), m, { fromStart: !!sounding(), from: sounding() ? null : p.from, words: (s, b) => layWords(p.words, s, b), look: p.look ?? lookOf(), pulse: p.pulse })
+    setPlan(p); setTips(null)
   })
-  const quick = () => work('Cutting…', async () => { const bpm = await ready(); arrange(quickCut(live.current.media, Number(seconds), bpm), live.current.reel.words.filter((w) => w.at < (Number(seconds) * bpm) / 60 - 1)) })
+  const quick = () => work('Cutting…', async () => {
+    const m = sounding() ?? live.current.music ?? await makeTrack(KITS[0]), files = live.current.media, secs = Number(seconds)
+    if (ref && useColours) colours.current = ref.colours
+    if (ref) arrange(follow(pattern(ref, secs || Math.min(ref.secs, 60)), files.map((f) => newShot(f, { fit: ref.reading?.fit ?? 'fill' }))), m, { fromStart: !!sounding(), look: lookOf() })
+    else { const s = quickCut(files, secs || Math.min(30, Math.max(8, files.length * 1.1)), m.bpm); arrange(s.map((shot) => ({ shot, secs: (shot.beats * 60) / m.bpm })), m, {}) }
+  })
+  const study = (f: File) => work('Reading the reference video…', async () => {
+    const r = await openReference(f, (p) => setBusy(`Reading the reference video, ${Math.round(p * 100)}%…`))
+    setRef((old) => { if (old) URL.revokeObjectURL(old.strip); return r })
+    setBusy('Claude is looking at how it is edited…')
+    try { const reading = await readReference(r); setRef((x) => (x?.strip === r.strip ? { ...x, reading } : x)) } catch (e) { setRef((x) => (x?.strip === r.strip ? { ...x, note: (e as Error).message } : x)) }
+  })
+  /** One small frame per shot, as the reel shows it. */
+  const frames = async () => {
+    const { reel, g, byId } = live.current, at = starts(reel), n = Math.min(30, reel.shots.length), cols = Math.min(8, n), w = Math.min(240, Math.floor(1520 / cols)), h = Math.round((w * 16) / 9), sheet = new OffscreenCanvas(cols * w, Math.ceil(n / cols) * (h + 24)), x = sheet.getContext('2d')!, one = new OffscreenCanvas(W / 2, H / 2), o = one.getContext('2d')!
+    await loadFonts()
+    x.fillStyle = '#222'; x.fillRect(0, 0, sheet.width, sheet.height); x.font = '600 17px sans-serif'; x.textBaseline = 'middle'; x.imageSmoothingQuality = 'high'
+    for (let i = 0; i < n; i++) {
+      draw(o, W / 2, H / 2, reel, g, g.time(at[i] + reel.shots[i].beats * 0.8), (s) => { const m = byId.get(s.media); return !m ? null : m.bitmap ? { image: m.bitmap, width: m.bitmap.width, height: m.bitmap.height } : m.video && m.video.readyState > 1 ? { image: m.video, width: m.width, height: m.height } : null }, (s) => byId.get(s.media)?.kind === 'clip')
+      const X = (i % cols) * w, Y = Math.floor(i / cols) * (h + 24); x.fillStyle = '#fff'; x.fillText(`Shot ${i + 1}`, X + 4, Y + 12); x.drawImage(one, X + 1, Y + 24, w - 2, h - 2)
+    }
+    return sheet.convertToBlob({ type: 'image/jpeg', quality: 0.86 })
+  }
+  const advise = () => work('Claude is watching your reel…', async () => { const { media, reel, music, g } = live.current; setTips(await review(media, reel, music, g, notes.tip, { technique: notes.technique, idea: notes.idea, feedback: '' }, reel.shots.length ? await frames() : null)) })
 
   // ---------- selection ----------
   const shot = sel?.kind === 'shot' ? reel.shots.find((s) => s.id === sel.id) : undefined, words = sel?.kind === 'words' ? reel.words.find((w) => w.id === sel.id) : undefined, index = shot ? reel.shots.indexOf(shot) : -1, file = shot && byId.get(shot.media)
@@ -239,17 +290,41 @@ export default function VideoEditor({ shown, grain, openPhoto }: { shown: boolea
                 <Files label="Add photos and clips" multiple accept=".raf,.RAF,.jpg,.jpeg,.png,.webp,video/*" onFiles={add}>Add photos and clips</Files>
                 {some && inherit && <p className="mt-2">{inherit}</p>}
               </Section>
-              <Section title="What is the reel about?">
-                <Segments label="Kind of reel" value={topic} options={TOPICS} onChange={setTopic} className="-ml-2 flex-wrap" />
-                <textarea id="reel-brief" rows={4} aria-label="What the reel is about" className="field mt-2 resize-y" value={brief} onChange={(e) => setBrief(e.target.value)} placeholder={'My trip to Japan. Text: "This is me and the photos I took in Japan". Then the photos, cut fast to the beat.'} />
-                <div className="mt-2 flex items-center justify-between"><span className="text-dim">Length</span><Segments label="Length" value={seconds} options={[['10', '10 s'], ['15', '15 s'], ['20', '20 s'], ['30', '30 s']]} onChange={setSeconds} /></div>
-                <button className="btn-main mt-3 w-full py-2" disabled={!media.length || !!busy} onClick={create}>Create the reel with Claude</button>
-                <button className="btn mt-2 w-full" disabled={!media.length || !!busy} onClick={quick}>Quick cut, without AI</button>
-                <p className="mt-2 text-dim">Both replace the order and the cuts you have now. Undo brings them back.</p>
+              <Section title="Copy a reference video">
+                {ref ? <>
+                  <img src={ref.strip} alt={`Frames of ${ref.name}`} className="w-full rounded-sm" />
+                  <p className="num mt-2">{ref.cuts.length === 1 ? 'One shot, no cuts' : `${ref.cuts.length} shots, ${(ref.secs / ref.cuts.length).toFixed(1)} s each on average`}{ref.music ? `, ${Math.round(ref.music.bpm)} BPM` : ', no music found'}</p>
+                  {ref.cut && <p className="text-dim">Only its first minute is used.</p>}
+                  {ref.reading?.summary && <p className="mt-2 text-dim">{ref.reading.summary}</p>}
+                  {ref.note && <div className="mt-2"><Notice>The cuts and the rhythm were measured, but Claude could not describe the style: {ref.note}</Notice></div>}
+                  {ref.music && <label className="mt-3 flex items-center gap-2"><input type="checkbox" className="accent-powder" checked={useSound} onChange={(e) => setUseSound(e.target.checked)} />Use its sound, so the cuts land in the same places</label>}
+                  <label className="mt-2 flex items-center gap-2"><input type="checkbox" className="accent-powder" checked={useColours} onChange={(e) => setUseColours(e.target.checked)} />Match its colours on my photos</label>
+                  <div className="mt-3 flex gap-2"><Files label="Choose another reference video" accept="video/*" onFiles={(f) => f[0] && study(f[0])}>Use another</Files><button className="btn" onClick={() => { URL.revokeObjectURL(ref.strip); setRef(null) }}>Remove</button></div>
+                </> : <div onDrop={(e) => { const f = [...e.dataTransfer.files].find((x) => x.type.startsWith('video/')); if (!f) return; e.preventDefault(); e.stopPropagation(); setOver(false); study(f) }} className="rounded-[5px] border border-dashed border-[#5a5a5a] p-3">
+                  <p className="mb-2 text-dim">Drop a reel you like here. Its cuts, rhythm, movement, text style and colours are used on your own photos.</p>
+                  <Files label="Choose a reference video" accept="video/*" onFiles={(f) => f[0] && !busy && study(f[0])}>Choose a video</Files>
+                  <p className="mt-2 text-dim">A link does not work here. Save the video or record your screen first.</p>
+                </div>}
+              </Section>
+              <Section title="Tell Claude what you want">
+                <Segments label="Instructions" value={topic} options={TOPICS.map(([t, n]) => [t, t !== 'tip' && notes[t].trim() ? `${n} ✓` : n])} onChange={setTopic} className="-ml-2" />
+                <label htmlFor={`reel-${topic}`} className="mt-2 block font-semibold">{HINTS[topic][0]}</label>
+                <p className="text-dim">{HINTS[topic][1]}</p>
+                <textarea key={topic} id={`reel-${topic}`} rows={topic === 'tip' ? 2 : 5} className="field mt-2 resize-y select-text" value={notes[topic]} onChange={(e) => note(topic, e.target.value)} />
+                {topic === 'tip' ? <>
+                  <button className="btn-main mt-3 w-full py-2" disabled={!media.length || !!busy} onClick={advise}>Ask Claude for feedback</button>
+                  {tips && <div className="mt-4">{tips.good && <p className="text-dim">{tips.good}</p>}<ul className="mt-2 space-y-3">{tips.tips.map((t) => <li key={t.title + t.text}><p className="font-semibold">{t.title}</p><p className="select-text">{t.text}</p></li>)}</ul>
+                    <button className="btn mt-4 w-full" disabled={!!busy} onClick={() => create(tips.tips.map((t) => `${t.title}: ${t.text}`).join(' '))}>Remake the reel with this feedback</button></div>}
+                </> : <>
+                  <div className="mt-2 flex items-center justify-between"><span className="text-dim">Length</span><Segments label="Length" value={seconds} options={[['0', 'Auto'], ['10', '10 s'], ['15', '15 s'], ['20', '20 s'], ['30', '30 s']]} onChange={setSeconds} /></div>
+                  <button className="btn-main mt-3 w-full py-2" disabled={!media.length || !!busy} onClick={() => create()}>{ref ? 'Create the reel in this style' : 'Create the reel with Claude'}</button>
+                  <button className="btn mt-2 w-full" disabled={!media.length || !!busy} onClick={quick}>{ref ? 'Copy only its cuts, without AI' : 'Quick cut, without AI'}</button>
+                  <p className="mt-2 text-dim">{media.length ? 'Claude follows both Technique and Idea. The new reel replaces the one you have, and Undo brings it back.' : 'Add photos first.'}</p>
+                </>}
               </Section>
               {plan && <PlanView plan={plan} busy={!!busy} onClip={(s, f) => { add(f, { ai: true, before: s.before }); setPlan((p) => p && { ...p, scenes: p.scenes.filter((x) => x !== s) }) }} />}
               <Section title="Look">
-                <Pick label="Film recipe" value={reel.look} options={[['', 'None, as the files are'], ...[...RECIPES, ...SIMS].map((r) => [r.name, r.name] as [string, string])]} onChange={(look) => { edit((r) => ({ ...r, look })); relook(look) }} />
+                <Pick label="Film recipe" value={reel.look} options={[['', 'None, as the files are'], ...(ref || reel.look === REFERENCE ? [[REFERENCE, 'Colours of the reference video'] as [string, string]] : []), ...[...RECIPES, ...SIMS].map((r) => [r.name, r.name] as [string, string])]} onChange={(look) => { if (look === REFERENCE && ref) colours.current = ref.colours; edit((r) => ({ ...r, look })); relook(look) }} />
                 <p className="mt-2 text-dim">Goes on every photo. Clips, and photos brought from the Photo tab, stay as they are.</p>
                 <label className="mt-3 flex items-center gap-2"><input type="checkbox" className="accent-powder" checked={reel.pulse} onChange={(e) => edit((r) => ({ ...r, pulse: e.target.checked }))} />Small bump on every beat</label>
               </Section>

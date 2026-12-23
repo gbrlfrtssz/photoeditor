@@ -52,6 +52,11 @@ const ops = {
     const p = await decode(file, size)
     return { width: p.width, height: p.height, blob: await encode(config ? render(p, config) : p, 'image/jpeg', 0.93) }
   },
+  /** Gives one picture the colours of another, for the reel. */
+  async match({ file, reference, size }: { file: Blob; reference: Blob; size: number }) {
+    const p = await decode(file, size), { config } = solve(resize(p, 900), await decode(reference, 900))
+    return { width: p.width, height: p.height, blob: await encode(render(p, { ...config, grain: 0 }), 'image/jpeg', 0.93) }
+  },
   async mask({ mask }: { mask: Mask }) {
     const s = resize(view!, 900), a = maskAlpha(s, mask), d = new ImageData(s.width, s.height)
     for (let i = 0, q = 0; i < a.length; i++, q += 4) { d.data[q] = 255; d.data[q + 1] = 70; d.data[q + 2] = 60; d.data[q + 3] = a[i] * 150 }

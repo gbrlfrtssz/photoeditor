@@ -30,10 +30,11 @@ export async function openMedia(file: File, graded = false): Promise<Media> {
   return { ...base, kind: 'photo', width: r.width, height: r.height, duration: 0, file: r.blob, bitmap, video: null, thumb: await thumbnail(bitmap, bitmap.width, bitmap.height), facts: exif.info.map((i) => `${i.label} ${i.value}`).join(', '), film: exif.film }
 }
 /** Puts a film recipe on one photo, or takes it off. A photo that came from the Photo tab keeps the edit it has. */
-export async function dress(m: Media, look: string, grain: number): Promise<Media> {
+export const REFERENCE = 'the reference video'
+export async function dress(m: Media, look: string, grain: number, colours: Blob | null = null): Promise<Media> {
   if (m.kind !== 'photo' || m.graded) return m
   const r = [...RECIPES, ...SIMS].find((x) => x.name === look)
-  const looked = r ? (await run<{ blob: Blob }>('look', { file: m.file, config: recipeConfig(r, m.film, grain), size: LONG })).blob : null
+  const looked = look === REFERENCE && colours ? (await run<{ blob: Blob }>('match', { file: m.file, reference: colours, size: LONG })).blob : r ? (await run<{ blob: Blob }>('look', { file: m.file, config: recipeConfig(r, m.film, grain), size: LONG })).blob : null
   const bitmap = await shrink(looked ?? m.file)
   return { ...m, looked, bitmap, thumb: await thumbnail(bitmap, bitmap.width, bitmap.height) }
 }
