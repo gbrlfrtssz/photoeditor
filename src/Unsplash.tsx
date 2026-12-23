@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type RefObject } from 'react'
 import { embedReady, mcpReady } from './claude'
 import { Busy, Notice } from './ui'
 
-interface Item { id: string; title: string; by: string; hash: string; ratio: number; page: string; file: string }
+export interface Item { id: string; title: string; by: string; hash: string; ratio: number; page: string; file: string; image: string; small: string }
 const TOOL = ['Unsplash', 'search_photos'] as const
 const web = (v: unknown) => { try { const u = new URL(String(v)); return u.protocol === 'https:' && /(^|\.)unsplash\.com$/.test(u.hostname) ? u.href : '' } catch { return '' } }
 
@@ -12,7 +12,7 @@ export function simpler(query: string): string[] {
   return [...new Set([w, w.slice(1), w.slice(0, -1), w.length > 2 ? [w[0], w[w.length - 1]] : w, w.slice(-1)].map((x) => x.join(' ')).filter(Boolean))]
 }
 const asked = new Map<string, Promise<{ query: string; items: Item[] }>>()
-function find(query: string): Promise<{ query: string; items: Item[] }> {
+export function find(query: string): Promise<{ query: string; items: Item[] }> {
   let p = asked.get(query)
   if (!p) {
     p = (async () => {
@@ -21,7 +21,7 @@ function find(query: string): Promise<{ query: string; items: Item[] }> {
       let best = { query, items: [] as Item[] }
       for (const q of simpler(query)) {
         const r = (await mcp.callTool(...TOOL, { query: q, per_page: 24 })).payload as { results?: Record<string, any>[] } | undefined
-        const items = (r?.results ?? []).map((x) => ({ id: String(x.id), title: String(x.short_description || x.alt_description || 'Photo').slice(0, 90), by: String(x.user?.name ?? '').slice(0, 60), hash: String(x.blur_hash ?? ''), ratio: Math.min(2.4, Math.max(0.5, (x.width || 3) / (x.height || 2))), page: web(x.links?.html), file: web(x.links?.download) })).filter((x) => x.page)
+        const items = (r?.results ?? []).map((x) => ({ id: String(x.id), title: String(x.short_description || x.alt_description || 'Photo').slice(0, 90), by: String(x.user?.name ?? '').slice(0, 60), hash: String(x.blur_hash ?? ''), ratio: Math.min(2.4, Math.max(0.5, (x.width || 3) / (x.height || 2))), page: web(x.links?.html), file: web(x.links?.download), image: web(x.urls?.regular), small: web(x.urls?.small) })).filter((x) => x.page)
         if (items.length > best.items.length) best = { query: q, items }
         if (items.length >= 6) break
       }
@@ -32,9 +32,13 @@ function find(query: string): Promise<{ query: string; items: Item[] }> {
   return p
 }
 
+/** Unsplash asks to be told when one of its photos is used. */
+export const used = (id: string) => mcpReady.then((m) => m?.callTool('Unsplash', 'download_asset', { asset_id: id })).catch(() => {})
+
 const C = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz#$%*+,-.:;=?@[]^_{|}~', n83 = (s: string) => [...s].reduce((n, c) => n * 83 + C.indexOf(c), 0)
 /** Decodes a BlurHash (blurha.sh): the photo's colours and light as a few waves. */
 function drawHash(c: HTMLCanvasElement, h: string) {
+  if (h.length < 6) return
   const f = n83(h[0]), nx = (f % 9) + 1, ny = Math.floor(f / 9) + 1, x = c.getContext('2d')
   if (!x || h.length !== 4 + 2 * nx * ny) return
   const lin = (v: number) => (v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4, out = (v: number) => 255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * Math.min(1, v) ** (1 / 2.4) - 0.055), m = (n83(h[1]) + 1) / 166, ac = (v: number) => { const t = (v - 9) / 9; return Math.sign(t) * t * t * m }
@@ -85,13 +89,20 @@ export default function Unsplash({ query, box }: { query: string; box: RefObject
   const site = <a className="link" href={`https://unsplash.com/s/photos/${encodeURIComponent(words || query)}`} target="_blank" rel="noreferrer">Open this search on Unsplash</a>
   return <>
     {now && now.items.length > 0 && now.query !== query && <p className="mb-2 text-dim">Nothing much for “{query}”, so this shows “{now.query}”.</p>}
+    {panel === 'on' && now && now.items.length > 0 && <section aria-label="Copy or save a photo" className="mb-4">
+      <p className="mb-2">Copy is blocked in the panel’s menu? Open the photo on its own here; there, right-click and Copy image works. These are in the same order as the panel.</p>
+      <ul className="flex gap-2 overflow-x-auto pb-2">{now.items.slice(0, 12).map((x) => <li key={x.id} className="flex w-60 shrink-0 gap-3 rounded-md bg-panel p-2">
+        <span className="w-14 shrink-0 self-start overflow-hidden rounded-sm"><Blur hash={x.hash} ratio={1} /></span>
+        <span className="min-w-0"><span className="block truncate first-letter:uppercase" title={x.title}>{x.title}</span><span className="block truncate text-dim">{x.by}</span>
+          <span className="flex gap-3">{x.image && <a className="link" href={x.image} target="_blank" rel="noreferrer" onClick={() => used(x.id)}>Open to copy</a>}{x.file && <a className="link" href={x.file} target="_blank" rel="noreferrer">Save</a>}</span></span></li>)}</ul>
+    </section>}
     <div ref={box} hidden={panel === 'off'} title={`Unsplash photos: ${words}`} />
     {!words ? <Busy>Searching Unsplash…</Busy> : panel === 'off' && (now?.items.length ? <>
-      <p className="mb-3">Photos from Unsplash cannot be shown inside this page here, so you see the colours of each one. Save the ones you like, then {touch ? 'tap' : 'click'} Upload photos.</p>
+      <p className="mb-3">Photos from Unsplash cannot be shown inside this page here, so you see the colours of each one. {touch ? 'Save the ones you like, then tap Upload photos.' : 'Open one, right-click it and choose Copy image, then paste it here. Or save it and drop the file.'}</p>
       <ul className="columns-2 gap-3 sm:columns-3 xl:columns-4" aria-label="Unsplash results">{now.items.map((x) => <li key={x.id} className="mb-4 break-inside-avoid">
         <a href={x.page} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-sm" aria-label={`See ${x.title} on Unsplash`}><Blur hash={x.hash} ratio={x.ratio} /></a>
         <p className="mt-1 leading-snug first-letter:uppercase">{x.title}</p><p className="text-dim">{x.by}</p>
-        <p className="flex gap-4 py-1"><a className="link py-1" href={x.page} target="_blank" rel="noreferrer">See it</a>{x.file && <a className="link py-1" href={x.file} target="_blank" rel="noreferrer">Save it</a>}</p></li>)}</ul>
+        <p className="flex gap-4 py-1"><a className="link py-1" href={x.image || x.page} target="_blank" rel="noreferrer" onClick={() => used(x.id)}>Open</a>{x.file && <a className="link py-1" href={x.file} target="_blank" rel="noreferrer">Save it</a>}</p></li>)}</ul>
       <p>{site}</p></>
       : now ? <Notice>Unsplash found nothing for “{query}”. Try one or two simple words.</Notice>
       : <Notice>{error === 'needs_reauth' ? 'Your Unsplash connection has expired. Connect it again in Claude. ' : error === 'server_not_connected' || error === 'server_not_found' ? 'Unsplash is not connected to your Claude account. ' : 'Unsplash results cannot be shown here. '}{site}.</Notice>)}

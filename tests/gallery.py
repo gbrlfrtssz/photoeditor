@@ -17,7 +17,7 @@ class O(http.server.BaseHTTPRequestHandler):
 seen=[];threading.Thread(target=http.server.ThreadingHTTPServer(('127.0.0.1',8790),O).serve_forever,daemon=True).start()
 def run(cmd,text):
   text=re.sub(r'https://[^/"]+/','http://127.0.0.1:8790/',re.sub(r'proto.*\n','',text));r=subprocess.run(cmd,shell=True,input=text,capture_output=True,text=True);return {'stdout':r.stdout,'code':r.returncode}
-DESK='''window.desk={install:{state:async()=>'installed'},os:{platform:async()=>'linux',tmpdir:async()=>'/tmp/gal'},fs:{readFile:async p=>{const s=await pyRead(p);if(!s)throw Error('ENOENT: x');return Uint8Array.from(atob(s),c=>c.charCodeAt(0))},rm:async p=>pyRm(p)},childProcess:{exec:async(c,o)=>pyRun(c,o.input)},app:{dock:{setIcon:async()=>{}}}};const u=claude.use;claude.use=async n=>n==='desktop'?(window.inBrowser?{install:{state:async()=>'available',request:async()=>'installed'}}:desk):u(n);'''
+DESK='''window.desk={install:{state:async()=>'installed'},os:{platform:async()=>'linux',tmpdir:async()=>'/tmp/gal'},fs:{readFile:async p=>{const s=await pyRead(p);if(!s)throw Error('ENOENT: x');return Uint8Array.from(atob(s),c=>c.charCodeAt(0))},rm:async p=>pyRm(p)},childProcess:{exec:async(c,o)=>pyRun(c,o.input)},app:{dock:{setIcon:async()=>{}}}};const u=claude.use;window.told=[];claude.use=async n=>n==='mcp'?{callTool:async(s,t,i)=>{if(t==='download_asset'){told.push(i.asset_id);return{}}return{payload:{results:['coffee','flower','rocket','chelsea','astronaut','coffee'].map((x,k)=>({id:'u'+k,short_description:x,width:3,height:2,blur_hash:'',user:{name:'Ann'},urls:{regular:'https://images.unsplash.com/'+x+'.jpg',small:'https://images.unsplash.com/'+x+'.jpg'},links:{html:'https://unsplash.com/photos/'+x,download:'https://unsplash.com/photos/x/download'}}))}}}}:n==='desktop'?(window.inBrowser?{install:{state:async()=>'available',request:async()=>'installed'}}:desk):u(n);'''
 os.makedirs('/tmp/gal',exist_ok=True)
 with sync_playwright() as p:
   br=p.chromium.launch()
@@ -40,6 +40,7 @@ with sync_playwright() as p:
     pg.wait_for_timeout(300)
   print('used 3, edits',pg.get_by_role('button',name='See the edit').count(),[a for a in pg.locator('img[alt^="Reference "]').evaluate_all('x=>x.map(i=>i.alt)')],'temp files left',os.listdir('/tmp/gal'),'evil',os.path.exists('/tmp/evil'))
   pg.get_by_role('button',name='Show more').click();pg.wait_for_timeout(1500);print('more button after the last page',pg.get_by_role('button',name='Show more').count());pg.screenshot(path='/tmp/g3.png')
+  pg.get_by_role('button',name='Unsplash',exact=True).click();pg.locator('main li img[alt="chelsea"]').wait_for(timeout=20000);pg.locator('main li img[alt="chelsea"]').click();pg.get_by_role('button',name='Use this photo').click();pg.wait_for_timeout(2500);print('Unsplash in the app, one click: references',pg.evaluate('document.querySelectorAll("img[alt^=\\"Reference \\"]").length'),'told Unsplash',pg.evaluate('told'));pg.get_by_role('button',name='Visual references').click()
   pg.evaluate("desk.childProcess.exec=async()=>{throw Error('EPERM: no')};0");pg.locator('#ref-search').fill('boats');pg.keyboard.press('Enter');pg.get_by_text('not allowed to fetch').wait_for();print('refusal explained')
   print(errs)
 im=Image.new('RGB',(1440,900*3))

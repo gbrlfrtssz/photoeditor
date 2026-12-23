@@ -1,8 +1,9 @@
 /* Free photos from Flickr, Wikimedia Commons and museums, through Openverse. A page in a browser may not load pictures from
  * other sites, so this only works in the installed app, where curl (part of Windows, macOS and most Linux systems) fetches them. */
 import { desktopReady, type Desktop } from './claude'
+import { find, used } from './Unsplash'
 
-export interface Found { id: string; title: string; by: string; licence: string; page: string; full: string; small: string; thumb: string }
+export interface Found { id: string; title: string; by: string; licence: string; page: string; full: string; small: string; thumb: string; unsplash?: boolean }
 export async function gallery(): Promise<{ api: Desktop; ready: boolean; install: 'request' | 'open' | null } | null> {
   const api = await desktopReady
   if (!api) return null
@@ -35,17 +36,24 @@ async function fetchAll(api: Desktop, urls: string[]): Promise<(Blob | null)[]> 
     } catch { return null }
   }))
 }
+const withThumbs = async (api: Desktop, found: Omit<Found, 'thumb'>[]): Promise<Found[]> => { const blobs = await fetchAll(api, found.map((f) => f.small)); return found.flatMap((f, i) => (blobs[i] ? [{ ...f, thumb: URL.createObjectURL(blobs[i]) }] : [])) }
+/** Unsplash through the person's own connector; its pictures come the same way as the others. */
+export async function searchUnsplash(api: Desktop, query: string, page: number): Promise<Found[]> {
+  if (page > 1) return []
+  const { items } = await find(query).catch(() => { throw new Error('Unsplash did not answer. Check that it is connected to Claude, then try again.') })
+  return withThumbs(api, items.map((x) => ({ id: x.id, title: x.title, by: x.by, licence: 'Unsplash', page: x.page, full: safe(x.image), small: safe(x.small), unsplash: true })))
+}
 export async function search(api: Desktop, query: string, page: number): Promise<Found[]> {
   const q = new URLSearchParams({ q: query, page: String(page), page_size: '20', category: 'photograph', mature: 'false' }), r = await curl(api, [`url = "https://api.openverse.org/v1/images/?${q}"`], 30e3)
   let data: { results?: Record<string, unknown>[] }
   try { data = JSON.parse(r.stdout) } catch { throw new Error('Openverse did not answer. Wait a little and try again.') }
   if (!Array.isArray(data.results)) { if (page > 1) return []; throw new Error('Openverse is limiting searches right now. Wait a minute and try again.') }
   const found = data.results.map((x) => ({ id: String(x.id), title: String(x.title ?? 'Untitled').slice(0, 120), by: String(x.creator ?? 'Unknown').slice(0, 80), licence: `${x.license === 'pdm' ? 'Public domain' : `CC ${String(x.license ?? '').toUpperCase()}`} ${x.license_version ?? ''}`.trim(), page: safe(x.foreign_landing_url), full: safe(x.url), small: safe(x.thumbnail) }))
-  const blobs = await fetchAll(api, found.map((f) => f.small))
-  return found.flatMap((f, i) => (blobs[i] ? [{ ...f, thumb: URL.createObjectURL(blobs[i]) }] : []))
+  return withThumbs(api, found)
 }
 /** The full pictures of what was picked. One that its site no longer serves comes in at the preview's size. */
 export async function bring(api: Desktop, picked: Found[]): Promise<File[]> {
+  picked.forEach((f) => f.unsplash && used(f.id))
   const big = await fetchAll(api, picked.map((f) => f.full))
   return Promise.all(picked.map(async (f, i) => { const b = big[i] ?? (await (await fetch(f.thumb)).blob()); return new File([b], `${f.title.replace(/[^\p{L}\p{N} ._-]/gu, '').trim() || 'Openverse'} by ${f.by.replace(/[^\p{L}\p{N} ._-]/gu, '')}.${b.type.split('/')[1]}`, { type: b.type }) }))
 }
