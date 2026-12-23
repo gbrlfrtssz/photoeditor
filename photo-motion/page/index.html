@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en-AU"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Photo motion</title>
+<meta name="claude:search" content="Turns a still photo into a video of up to three seconds, with the depth of the scene worked out on the viewer's own computer. Choose a camera move such as walking forward, walking back or sliding sideways, add the sway of someone walking, brush a light wind onto flowers and leaves, and export an MP4. Dark workspace with the photo on the left and controls on the right. Similar to 2.5D parallax or Ken Burns tools.">
+<meta name="color-scheme" content="dark">
+<style>
+:root{color-scheme:dark;--raven:#131313;--panel:#1d1d1d;--raised:#2b2b2b;--stage:#262626;--line:#363636;--ink:#f0f0f0;--dim:#a8a8a8;--powder:#b4d3ea;--pop:#ff5a4d}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--raven);color:var(--ink);font:15px/1.45 "Instrument Sans",system-ui,sans-serif;overflow-x:clip}
+button,input,select{font:inherit;color:inherit}button{cursor:pointer}button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:2px solid var(--powder);outline-offset:2px}[hidden]{display:none!important}
+h1,h2,p{margin:0}h1{font-size:16px;font-weight:600}h2{font-size:15px;font-weight:600;margin-bottom:8px}.dim{color:var(--dim)}
+.btn{background:var(--raised);border:0;border-radius:5px;padding:8px 14px}.btn:hover:enabled{background:#383838}.main{background:var(--powder);color:#10161b;font-weight:600}.main:hover:enabled{background:#fff}
+.link{background:none;border:0;padding:0;color:var(--powder);text-decoration:underline;text-underline-offset:3px}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<style>
+#app{display:grid;grid-template:48px minmax(0,1fr)/minmax(0,1fr) 350px;height:100dvh}
+header{grid-column:1/-1;display:flex;align-items:center;gap:10px;padding:0 14px;border-bottom:1px solid var(--line)}header p{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+header h1,header .btn{white-space:nowrap}
+#stage{position:relative;background:var(--stage);display:grid;place-items:center;overflow:hidden;container-type:size}
+#view{display:block;touch-action:none}#view.pan{cursor:grab}#view.brush{cursor:none}
+#ring{position:absolute;border:2px solid #fff;border-radius:50%;pointer-events:none;transform:translate(-50%,-50%);mix-blend-mode:difference}
+#empty{text-align:center;max-width:420px;padding:24px}#empty h2{font-size:22px;line-height:1.2}
+#busy{position:absolute;inset:auto 0 0;padding:12px 16px;background:rgb(19 19 19/.88)}#bar{height:3px;background:var(--line);margin-bottom:8px}#bar i{display:block;height:100%;width:0;background:var(--powder);transition:width .3s}
+#drop{position:absolute;inset:10px;border:2px dashed var(--powder);display:grid;place-items:center;background:rgb(19 19 19/.75);font-size:20px;font-weight:600;pointer-events:none}
+</style>
+<div id="app">
+<header><h1>Photo motion</h1><p class="dim" id="name">Demo</p><button class="btn" id="open">Open a photo</button><button class="btn main" id="save" disabled>Export MP4</button><input type="file" id="file" accept=".raf,.RAF,image/jpeg,image/png,image/webp" hidden></header>
+<main id="stage"><canvas id="view" hidden aria-label="The moving photo"></canvas><div id="ring" hidden></div>
+<div id="empty"><h2>Make a photo move</h2><p class="dim" style="margin:6px 0 16px">Everything is worked out on your computer. The first photo takes longer, while the depth model loads (31 MB).</p><button class="btn main" id="open2">Open a photo</button> <button class="btn" id="try">Try it with a flower</button><p class="dim" style="margin-top:14px;font-size:13px">Dahlia by <a class="link" href="https://www.flickr.com/photos/vultilion/6056698931/" target="_blank" rel="noreferrer">vultilion</a>, CC BY 2.0</p></div>
+<div id="busy" role="status" hidden><div id="bar"><i></i></div><span id="say"></span></div><div id="drop" hidden>Drop the photo</div></main>
+<style>
+aside{border-left:1px solid var(--line);background:var(--panel);overflow-y:auto}aside section{padding:16px;border-bottom:1px solid var(--line)}
+#moves{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}#moves button{display:grid;justify-items:center;gap:4px;padding:10px 4px;border:1px solid transparent;border-radius:6px;background:var(--raised);line-height:1.2}#moves button:hover{background:#383838}#moves [aria-checked=true]{border-color:var(--powder);color:var(--powder)}
+.row{display:grid;grid-template-columns:104px 1fr 40px;align-items:center;gap:10px;min-height:34px}.row output{text-align:right;color:var(--dim);font-variant-numeric:tabular-nums}
+input[type=range]{accent-color:var(--powder);width:100%;margin:0}
+.seg{display:flex;gap:2px;background:var(--raven);border-radius:6px;padding:3px}.seg button{flex:1;border:0;background:none;border-radius:4px;padding:6px 4px;color:var(--dim)}.seg [aria-checked=true]{background:var(--raised);color:var(--powder)}
+#note:not(:empty){margin-top:10px}#err{color:#ff9d94}.tools{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}[aria-pressed=true].btn{background:var(--powder);color:#10161b}
+@media(max-width:820px){#app{display:flex;flex-direction:column;height:auto}#stage{height:58vh;position:sticky;top:0;z-index:2}header{height:48px;flex:none}aside{border:0}header p{visibility:hidden}header .btn{padding:8px 10px}}
+</style>
+<aside aria-label="Movement">
+<section><h2>Camera</h2><div id="moves" role="radiogroup" aria-label="Camera"></div><p id="note" class="dim"></p><p id="err" role="alert"></p></section>
+<section><div class="row"><label for="distance">Distance</label><input type="range" id="distance" min="0" max="100"><output></output></div><div class="row"><label for="secs">Length</label><input type="range" id="secs" min="1" max="3" step="0.5"><output></output></div><div class="row"><label for="walk">Walking sway</label><input type="range" id="walk" min="0" max="100"><output></output></div><div class="row"><label for="relief">Depth</label><input type="range" id="relief" min="0" max="100"><output></output></div><p class="dim" style="margin-top:6px">Click the photo to choose what stays still.</p></section>
+<section><h2>Wind</h2><div class="row"><label for="wind">Strength</label><input type="range" id="wind" min="0" max="100"><output></output></div><div class="tools"><button class="btn" id="brush" aria-pressed="false">Paint</button><button class="btn" id="erase" aria-pressed="false">Erase</button><button class="btn" id="plants">Find plants</button><button class="btn" id="clear">Clear</button></div><div class="row" id="sizeRow" hidden style="margin-top:8px"><label for="size">Brush</label><input type="range" id="size" min="3" max="40"><output></output></div><p class="dim" style="margin-top:8px">Only the painted part moves. Use it on flowers, leaves, grass or fabric.</p></section>
+<section><h2>Frame</h2><div class="seg" id="shape" role="radiogroup" aria-label="Frame"></div><p class="dim" id="panHint" style="margin-top:8px" hidden>Drag the photo to choose the crop.</p><label style="display:flex;gap:8px;align-items:center;margin-top:12px"><input type="checkbox" id="showDepth" style="accent-color:var(--powder)">Show the depth</label></section>
+<section style="border:0"><p class="dim">Depth by Depth Anything V2 Small (Apache 2.0). <a class="link" href="LICENSES.txt" target="_blank">Licences</a></p></section>
+</aside></div>
+<script src="motion.js"></script><script src="app.js"></script></body></html>
