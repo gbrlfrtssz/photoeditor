@@ -7,7 +7,8 @@ import { Busy, Notice, Section } from '../ui'
 import { direct, follow, layWords, review, toBeats, TOPICS, UNSEEN, type Plan, type Scene, type Tips, type Topic } from './director'
 import { draw, loadFonts } from './draw'
 import { dress, openMedia, REFERENCE, release } from './media'
-import { openReference, pattern, readReference, type RefVideo } from './reference'
+import { recorder, record, type Recorder } from './recorder'
+import { findEnds, openReference, pattern, readReference, type RefVideo } from './reference'
 import { ANIMS, empty, ENTERS, FITS, grid, LIMIT, MOTIONS, newShot, newWords, PLACES, quickCut, starts, STYLES, total, type Media, type Music, type Reel, type Shot, type Words } from './model'
 import { KITS, makeTrack, playInto, readMusic, respace } from './music'
 import { makeVideo } from './render'
@@ -184,8 +185,17 @@ export default function VideoEditor({ shown, grain, openPhoto }: { shown: boolea
     if (ref) arrange(follow(pattern(ref, secs || Math.min(ref.secs, 60)), files.map((f) => newShot(f, { fit: ref.reading?.fit ?? 'fill' }))), m, { fromStart: !!sounding(), look: lookOf() })
     else { const s = quickCut(files, secs || Math.min(30, Math.max(8, files.length * 1.1)), m.bpm); arrange(s.map((shot) => ({ shot, secs: (shot.beats * 60) / m.bpm })), m, {}) }
   })
-  const study = (f: File) => work('Reading the reference video…', async () => {
-    const r = await openReference(f, (p) => setBusy(`Reading the reference video, ${Math.round(p * 100)}%…`))
+  const [cutting, setCutting] = useState<File | null>(null), [rec, setRec] = useState<Recorder>(null), [recording, setRecording] = useState(''), recStop = useRef<AbortController | null>(null)
+  useEffect(() => { recorder().then(setRec); return () => recStop.current?.abort() }, [])
+  const capture = async () => {
+    if (rec?.kind !== 'record') return
+    const c = (recStop.current = new AbortController()); setError(''); setRecording('Opening the recorder…')
+    try { setCutting(await record(rec.api, setRecording, c.signal)) } catch (e) { if ((e as Error).name !== 'AbortError') setError((e as Error).message) } finally { setRecording('') }
+  }
+  const install = () => rec && rec.kind !== 'record' && rec.api.install[rec.kind === 'open' ? 'open' : 'request']!().then(() => recorder().then(setRec), () => setError('Claude could not install the app here. Use Install as app in the menu of this artifact.'))
+  const study = (f: File, from: number, to: number) => work('Reading the reference video…', async () => {
+    setCutting(null)
+    const r = await openReference(f, (p) => setBusy(`Reading the reference video, ${Math.round(p * 100)}%…`), from, to)
     setRef((old) => { if (old) URL.revokeObjectURL(old.strip); return r })
     setBusy('Claude is looking at how it is edited…')
     try { const reading = await readReference(r); setRef((x) => (x?.strip === r.strip ? { ...x, reading } : x)) } catch (e) { setRef((x) => (x?.strip === r.strip ? { ...x, note: (e as Error).message } : x)) }
@@ -291,7 +301,7 @@ export default function VideoEditor({ shown, grain, openPhoto }: { shown: boolea
                 {some && inherit && <p className="mt-2">{inherit}</p>}
               </Section>
               <Section title="Copy a reference video">
-                {ref ? <>
+                {recording ? <div role="status"><Busy>{recording}</Busy><button className="btn mt-3" onClick={() => recStop.current?.abort()}>Cancel</button></div> : cutting ? <Trim key={cutting.name + cutting.size + cutting.lastModified} file={cutting} busy={!!busy} onUse={(a, z) => study(cutting, a, z)} onCancel={() => setCutting(null)} /> : ref ? <>
                   <img src={ref.strip} alt={`Frames of ${ref.name}`} className="w-full rounded-sm" />
                   <p className="num mt-2">{ref.cuts.length === 1 ? 'One shot, no cuts' : `${ref.cuts.length} shots, ${(ref.secs / ref.cuts.length).toFixed(1)} s each on average`}{ref.music ? `, ${Math.round(ref.music.bpm)} BPM` : ', no music found'}</p>
                   {ref.cut && <p className="text-dim">Only its first minute is used.</p>}
@@ -299,11 +309,13 @@ export default function VideoEditor({ shown, grain, openPhoto }: { shown: boolea
                   {ref.note && <div className="mt-2"><Notice>The cuts and the rhythm were measured, but Claude could not describe the style: {ref.note}</Notice></div>}
                   {ref.music && <label className="mt-3 flex items-center gap-2"><input type="checkbox" className="accent-powder" checked={useSound} onChange={(e) => setUseSound(e.target.checked)} />Use its sound, so the cuts land in the same places</label>}
                   <label className="mt-2 flex items-center gap-2"><input type="checkbox" className="accent-powder" checked={useColours} onChange={(e) => setUseColours(e.target.checked)} />Match its colours on my photos</label>
-                  <div className="mt-3 flex gap-2"><Files label="Choose another reference video" accept="video/*" onFiles={(f) => f[0] && study(f[0])}>Use another</Files><button className="btn" onClick={() => { URL.revokeObjectURL(ref.strip); setRef(null) }}>Remove</button></div>
-                </> : <div onDrop={(e) => { const f = [...e.dataTransfer.files].find((x) => x.type.startsWith('video/')); if (!f) return; e.preventDefault(); e.stopPropagation(); setOver(false); study(f) }} className="rounded-[5px] border border-dashed border-[#5a5a5a] p-3">
+                  <div className="mt-3 flex gap-2"><Files label="Choose another reference video" accept="video/*" onFiles={(f) => f[0] && setCutting(f[0])}>Use another</Files>{rec?.kind === 'record' && <button className="btn" disabled={!!busy} onClick={capture}>Record another</button>}<button className="btn" onClick={() => { URL.revokeObjectURL(ref.strip); setRef(null) }}>Remove</button></div>
+                </> : <div onDrop={(e) => { const f = [...e.dataTransfer.files].find((x) => x.type.startsWith('video/')); if (!f) return; e.preventDefault(); e.stopPropagation(); setOver(false); setCutting(f) }} className="rounded-[5px] border border-dashed border-[#5a5a5a] p-3">
                   <p className="mb-2 text-dim">Drop a reel you like here. Its cuts, rhythm, movement, text style and colours are used on your own photos.</p>
-                  <Files label="Choose a reference video" accept="video/*" onFiles={(f) => f[0] && !busy && study(f[0])}>Choose a video</Files>
-                  <p className="mt-2 text-dim">A link does not work here. Save the video or record your screen first.</p>
+                  <div className="flex flex-wrap gap-2">{rec?.kind === 'record' && <button className="btn-main" disabled={!!busy} onClick={capture}>Record my screen</button>}<Files label="Choose a reference video" accept="video/*" onFiles={(f) => f[0] && setCutting(f[0])}>Choose a video</Files></div>
+                  {rec?.kind === 'record' ? <p className="mt-2 text-dim">Open the reel in your browser first and leave it paused. This window steps aside, you draw a box around the reel, and the recording comes in by itself.</p>
+                    : <p className="mt-2 text-dim">A link does not work here. Press Windows + Shift + R to record the reel from your screen, then drop the file.</p>}
+                  {(rec?.kind === 'install' || rec?.kind === 'open') && <div className="mt-3 border-t border-line pt-3"><p className="mb-2 text-dim">Installed as an app, this page gets a button that opens the recorder and brings the recording in. The app will ask to run programs and read your files; that is for opening the recorder and finding the video.</p><button className="btn" onClick={install}>{rec.kind === 'open' ? 'Open the app' : 'Install as app'}</button></div>}
                 </div>}
               </Section>
               <Section title="Tell Claude what you want">
@@ -386,6 +398,29 @@ export default function VideoEditor({ shown, grain, openPhoto }: { shown: boolea
       {over && <div className="pointer-events-none fixed inset-0 z-50 grid place-items-center bg-black/60"><p className="rounded-lg border border-powder bg-panel px-6 py-4 text-lg font-semibold">Drop photos, clips or music</p></div>}
     </main>
   )
+}
+
+/** Chooses the part of a reference to copy. The still seconds at both ends of a recording are left out from the start. */
+function Trim({ file, busy, onUse, onCancel }: { file: File; busy: boolean; onUse: (from: number, to: number) => void; onCancel: () => void }) {
+  const url = useMemo(() => URL.createObjectURL(file), [file]), video = useRef<HTMLVideoElement>(null), touched = useRef(false)
+  const [long, setLong] = useState(0), [from, setFrom] = useState(0), [to, setTo] = useState(0), [note, setNote] = useState(''), [bad, setBad] = useState(false)
+  useEffect(() => {
+    const c = new AbortController()
+    findEnds(file, c.signal).then((e) => { if (e && !touched.current && !c.signal.aborted && e[1] - e[0] >= 1) { setFrom(e[0]); setTo(e[1]); if (video.current) video.current.currentTime = e[0]; if (e[0] > 0 || (video.current && e[1] < video.current.duration - 0.1)) setNote('The still seconds at the ends were left out. Change them if that is not right.') } })
+    return () => c.abort()
+  }, [file])
+  useEffect(() => () => URL.revokeObjectURL(url), [url])
+  const show = (t: number) => { const v = video.current; if (v) { v.pause(); v.currentTime = t } }
+  return <div>
+    <video ref={video} src={url} playsInline controls className="max-h-72 w-full rounded-sm bg-black" aria-label="Reference video" onError={() => setBad(true)} onLoadedMetadata={(e) => { const d = e.currentTarget.duration; if (Number.isFinite(d)) { setLong(d); setTo((t) => t || d) } }}
+      onPlay={(e) => { const v = e.currentTarget; if (v.currentTime < from - 0.05 || v.currentTime >= to - 0.05) v.currentTime = from }} onTimeUpdate={(e) => { const v = e.currentTarget; if (!v.paused && to && v.currentTime >= to) { v.pause(); v.currentTime = from } }} />
+    {bad && <div className="mt-2"><Notice bad>This browser cannot play this video. Use an MP4 with H.264.</Notice></div>}
+    {long > 0 && <div className="mt-2">
+      <Slider label="Start" value={from} min={0} max={Math.max(0.1, long - 1)} step={0.05} reset={0} onChange={(v) => { touched.current = true; setFrom(v); if (to < v + 1) setTo(Math.min(long, v + 1)); show(v) }} />
+      <Slider label="End" value={to} min={Math.min(1, long)} max={long} step={0.05} reset={long} onChange={(v) => { touched.current = true; setTo(v); if (from > v - 1) setFrom(Math.max(0, v - 1)); show(v) }} />
+      <p className="num mt-1 text-dim">{(to - from).toFixed(1)} s{to - from > 60 ? '. Only the first minute is used.' : ''} {note}</p></div>}
+    <div className="mt-3 flex gap-2"><button className="btn-main" disabled={busy || bad || !long} onClick={() => onUse(from, to)}>Use this part</button><button className="btn" onClick={onCancel}>Cancel</button></div>
+  </div>
 }
 
 function PlanView({ plan, busy, onClip }: { plan: Plan; busy: boolean; onClip: (s: Scene, f: File[]) => void }) {

@@ -8,7 +8,7 @@ import Recipes, { RecipePanel } from './Recipes'
 import { filmName, GRAIN, recipeConfig, RECIPES, SIMS, type Recipe } from './recipeData'
 import RawSwitch, { useRaw } from './RawSwitch'
 import References from './References'
-import { analyse as askAnalysis, downloadsReady, extras, readStyle } from './claude'
+import { analyse as askAnalysis, downloadsReady, extras, readStyle, desktopReady } from './claude'
 import { run } from './engineClient'
 import { isRaf, rafJpeg, readExif, withExif } from './exif'
 import { MaskLayer, MaskPanel, type Brush } from './Masks'
@@ -23,6 +23,16 @@ type Tab = 'analysis' | 'reference' | 'adjust' | 'masks'
 const TYPES = ['image/jpeg', 'image/png', 'image/webp']
 const NONE = 'own'
 const VIEWS: [View, string][] = [['compare', 'Before / After'], ['original', 'Original'], ['edited', 'Edited'], ['side', 'Side by side']]
+
+// The installed app has its own icon: six shutter blades.
+desktopReady.then((d) => {
+  if (!d?.app) return
+  const c = document.createElement('canvas'), x = c.getContext('2d')!; c.width = c.height = 256
+  x.fillStyle = '#131313'; x.beginPath(); x.roundRect(16, 16, 224, 224, 50); x.fill()
+  x.strokeStyle = '#b4d3ea'; x.lineWidth = 13; x.lineCap = 'round'; x.beginPath(); x.arc(128, 128, 76, 0, 7); x.stroke()
+  for (let k = 0; k < 6; k++) { const a = (k * Math.PI) / 3, b = a + 1.95; x.beginPath(); x.moveTo(128 + 34 * Math.cos(a), 128 + 34 * Math.sin(a)); x.lineTo(128 + 76 * Math.cos(b - 0.9), 128 + 76 * Math.sin(b - 0.9)); x.stroke() }
+  d.app.dock.setIcon(c.toDataURL('image/png')).catch(() => {})
+}, () => {})
 
 export default function App() {
   const [photo, setPhoto] = useState<Photo | null>(null)

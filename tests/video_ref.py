@@ -2,7 +2,7 @@
 src=open('/home/claude/web-app/tests/video.py').read();exec(src[:src.index("  B('Video').click()")]+"""
   truth=json.load(open('/tmp/v/ref.json'))
   B('Video').click();pg.set_input_files('input[aria-label="Choose photos and clips"]',ph);idle()
-  t=time.time();pg.set_input_files('input[aria-label="Choose a reference video"]','/tmp/v/ref.mp4');idle();print('read in %.1fs'%(time.time()-t),pg.locator('text=BPM >> visible=true').all_inner_texts());pg.screenshot(path='/tmp/v/r1.png')
+  t=time.time();pg.set_input_files('input[aria-label="Choose a reference video"]','/tmp/v/ref.mp4');B('Use this part').wait_for();pg.wait_for_timeout(2500);B('Use this part').click();idle();print('read in %.1fs'%(time.time()-t),pg.locator('text=BPM >> visible=true').all_inner_texts());pg.screenshot(path='/tmp/v/r1.png')
   open('/tmp/v/refsheet.jpg','wb').write(blob('refsheet'))
   t=time.time();B('Create the reel in this style').click();pg.wait_for_timeout(500);idle();print('made in %.1fs'%(time.time()-t),pg.locator('main header p').inner_text());
   m=json.loads(pg.evaluate("(p=>p.match(/REFERENCE, measured: (.*)/)[1])(asked.at(-1)[0])"));x=0
@@ -15,8 +15,8 @@ src=open('/home/claude/web-app/tests/video.py').read();exec(src[:src.index("  B(
   print('undone',pg.locator('main header p').inner_text())
   pg.get_by_role('button',name='Technique').click();B('Copy only its cuts, without AI').click();idle();print('no AI',pg.locator('main header p').inner_text())
   B('Export').click();t=time.time();B('Make the video').click();pg.get_by_text('Saved reel.mp4').wait_for(timeout=300000);open('/tmp/v/reelref.mp4','wb').write(blob('saved.data'));print('export %.0fs'%(time.time()-t))
-  pg.set_input_files('input[aria-label="Choose another reference video"]','/tmp/v/refmute.mp4');idle();print('mute',pg.locator('main:not([hidden]) aside p.num').all_inner_texts())
-  pg.set_input_files('input[aria-label="Choose another reference video"]','/tmp/v/hevc.mp4');idle();print('hevc',pg.locator('main [role=alert]').all_inner_texts())
+  pg.set_input_files('input[aria-label="Choose another reference video"]','/tmp/v/refmute.mp4');B('Use this part').wait_for();pg.wait_for_timeout(2500);B('Use this part').click();idle();print('mute',pg.locator('main:not([hidden]) aside p.num').all_inner_texts())
+  pg.set_input_files('input[aria-label="Choose another reference video"]','/tmp/v/hevc.mp4');pg.wait_for_timeout(1500);print('hevc',pg.get_by_text('cannot play this video').count(),B('Use this part').is_disabled());B('Cancel').click()
   pg.set_viewport_size({'width':390,'height':844});pg.wait_for_timeout(400);print('w',pg.evaluate('document.documentElement.scrollWidth'))
   print(errs)
 """)

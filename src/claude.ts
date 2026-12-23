@@ -4,8 +4,13 @@ import type { Analysis, Measured, PresetFind, Reading } from './types'
 type Sample = { json: (input: string, o?: object) => Promise<unknown>; limits: () => Promise<{ images?: object; webSearch?: unknown }> }
 type Embed = { render?: (el: HTMLElement, call: object) => Promise<{ status: string; update: (c: object) => void; remove: () => void; onStatus: (f: (s: { status: string }) => void) => void; onMessage?: (f: (m: unknown) => void) => void }> }
 type Downloads = { save: (r: { filename: string; data: Blob }) => Promise<unknown> }
+type Entry = { name: string; isFile: boolean; isDirectory: boolean }
+/** In a browser only `install` is there; the rest exists in the installed app's window. */
+export type Desktop = { install: { state: () => Promise<string>; request: () => Promise<string>; open?: () => Promise<string> }; window?: { hide: () => Promise<void>; show: () => Promise<void> }; app?: { dock: { setIcon: (png: string) => Promise<unknown> } }
+  os?: { platform: () => Promise<string> }; fs?: { readdir: (p: string) => Promise<Entry[]>; stat: (p: string) => Promise<{ size: number; mtimeMs: number }>; readFile: (p: string) => Promise<Uint8Array> }
+  childProcess?: { exec: (c: string, o?: { timeout?: number }) => Promise<{ stdout: string; code: number | null }> } }
 const use = async <T,>(name: string): Promise<T | null> => { try { return (await (window as unknown as { claude?: { use: (n: string) => Promise<T | null> } }).claude?.use(name)) ?? null } catch { return null } }
-export const sampleReady = use<Sample>('sample'), embedReady = use<Embed>('embed'), downloadsReady = use<Downloads>('downloads')
+export const sampleReady = use<Sample>('sample'), embedReady = use<Embed>('embed'), downloadsReady = use<Downloads>('downloads'), desktopReady = use<Desktop>('desktop')
 
 const WHY: Record<string, string> = {
   not_granted: 'Claude was not allowed to run on this page. Reload the page and choose Allow to use the AI parts. The sliders and export work without it.',

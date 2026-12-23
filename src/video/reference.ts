@@ -34,15 +34,35 @@ export function motionOf(a: Grey, b: Grey): Motion {
   return best.dy < 0 ? 'down' : 'up'
 }
 
-export async function openReference(file: File, onStep: (part: number) => void): Promise<RefVideo> {
+/** A screen recording begins before the reel plays and ends after it. Finds the part where the picture moves. */
+export async function findEnds(file: File, stop: AbortSignal): Promise<[number, number] | null> {
+  const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS })
+  try {
+    const track = await input.getPrimaryVideoTrack()
+    if (!track || !(await track.canDecode())) return null
+    const first = await track.getFirstTimestamp(), end = (await track.computeDuration()) - first, sink = new CanvasSink(track, { width: 48, height: 48, fit: 'fill', poolSize: 2 })
+    let last: Uint8ClampedArray | null = null, a = -1, z = 0, n = 0
+    for await (const f of sink.canvases()) {
+      if (stop.aborted) return null
+      const d = (f.canvas.getContext('2d') as CanvasRenderingContext2D).getImageData(0, 0, 48, 48).data, t = f.timestamp - first
+      if (last) { let s = 0; for (let i = 0; i < d.length; i += 4) s += Math.abs(d[i] - last[i]) + Math.abs(d[i + 1] - last[i + 1]) + Math.abs(d[i + 2] - last[i + 2]); if (s / 6912 > 0.35) { if (a < 0) a = t; z = t } }
+      last = d
+      if (++n % 20 === 0) await new Promise((r) => setTimeout(r))
+    }
+    if (a < 0) return null
+    return [a > 0.25 ? a : 0, end - z > 0.4 ? z + 0.05 : end]
+  } catch { return null } finally { input.dispose() }
+}
+
+export async function openReference(file: File, onStep: (part: number) => void, from = 0, to = Infinity): Promise<RefVideo> {
   const bad = 'This video could not be read here. Use an MP4 with H.264, which is what a saved or screen-recorded reel normally is.'
   if (file.size > 600e6) throw new Error('This video is larger than 600 MB. Use a shorter or smaller copy.')
   const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS })
   try {
     const track = await input.getPrimaryVideoTrack().catch(() => null)
     if (!track || !(await track.canDecode())) throw new Error(bad)
-    const first = await track.getFirstTimestamp(), full = (await track.computeDuration()) - first, secs = Math.min(LONGEST, full), W = track.displayWidth, H = track.displayHeight
-    if (secs < 1) throw new Error('This video is shorter than a second.')
+    const first = (await track.getFirstTimestamp()) + from, full = Math.min(to - from, (await track.computeDuration()) - first), secs = Math.min(LONGEST, full), W = track.displayWidth, H = track.displayHeight
+    if (secs < 1) throw new Error('This part is shorter than a second. Choose a longer one.')
     const k = 270 / Math.max(W, H), sink = new CanvasSink(track, { width: Math.max(16, Math.round(W * k)), height: Math.max(16, Math.round(H * k)), fit: 'fill', poolSize: 2 })
     const gw = Math.max(8, Math.round((G * W) / Math.max(W, H))), gh = Math.max(8, Math.round((G * H) / Math.max(W, H))), small = new OffscreenCanvas(gw, gh), sx = small.getContext('2d', { willReadFrequently: true })!
     const times: number[] = [], diff: number[] = [], light: number[] = [], greys: Grey[] = []
@@ -104,7 +124,9 @@ export async function openReference(file: File, onStep: (part: number) => void):
     pics.forEach((p) => p.close())
     let music: Music | null = null
     try {
-      const buffer = await new OfflineAudioContext(2, 1, 48000).decodeAudioData(await file.arrayBuffer()), b = await findBeats(buffer)
+      const all = await new OfflineAudioContext(2, 1, 48000).decodeAudioData(await file.arrayBuffer()), a0 = Math.round(from * all.sampleRate), a1 = Math.min(all.length, Math.round((from + full) * all.sampleRate)), buffer = new AudioBuffer({ length: a1 - a0, numberOfChannels: all.numberOfChannels, sampleRate: all.sampleRate })
+      for (let i = 0; i < all.numberOfChannels; i++) buffer.copyToChannel(all.getChannelData(i).subarray(a0, a1), i)
+      const b = await findBeats(buffer)
       if (b.beats.length >= 12) music = { name: `Sound of ${file.name.replace(/\.\w+$/, '')}`, buffer, ...b, best: 0, peaks: peaksOf(buffer), built: false }
     } catch { /* no sound in it */ }
     return { name: file.name, secs, cut: full > LONGEST + 0.5, cuts, music, sheet: out[0], colours: out[1], strip: URL.createObjectURL(out[2]), reading: null, note: '' }
