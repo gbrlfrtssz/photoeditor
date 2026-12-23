@@ -9,7 +9,7 @@ exec(src[:src.index("  B('Video').click()")]+"""
       time.sleep(.3)
     print('TIMEOUT',what);pg.screenshot(path='/tmp/v/timeout.png')
   FREE="!document.querySelector('main:not([hidden]) .busy-bar')&&!/Filming/.test(document.querySelector('main:not([hidden])').innerText)"
-  t=time.time();B('Video').click();pg.set_input_files('input[aria-label="Choose photos and clips"]',['/tmp/ph/flower.jpg','/tmp/DSCF1234.jpg']);idle()
+  t=time.time();B('Video').click();pg.set_input_files('input[aria-label="Choose photos and clips"]',['/tmp/ph/flower.jpg','/tmp/DSCF1234.jpg']);idle();B('Quick cut').click();idle();[(pg.locator('[aria-label^="Shot 3,"]').click(),B('Remove shot').click()) for _ in range(pg.locator('[aria-label^="Shot "]').count()-2)]
   pg.get_by_role('tab',name='Look',exact=True).click();B('Make all photos move').click();time.sleep(1);until(FREE,400,'animate all');print('animated in %.0fs'%(time.time()-t),[x[-12:] for x in pg.locator('[aria-label^="Shot "]').all_inner_texts()],pg.locator('main:not([hidden]) [role=alert]').all_inner_texts())
   pg.locator('[aria-label^="Shot 2,"]').click();pg.wait_for_timeout(1500);print('panel',pg.get_by_text('This photo moves in 3D').count(),pg.locator('aside p').first.inner_text());pg.screenshot(path='/tmp/v/n1.png')
   pg.keyboard.press('Control+z');pg.wait_for_timeout(400);print('undo, 3D shots left',pg.get_by_text('3D',exact=True).count());pg.keyboard.press('Control+Shift+z');pg.wait_for_timeout(400);print('redo',pg.get_by_text('3D',exact=True).count())

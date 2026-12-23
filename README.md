@@ -9,6 +9,7 @@ React, TypeScript and Vite.
 - Layout: photos on the left, the picture in the middle, its tools below (looks, references and a lens ring in place of sliders), details on the right. One red pencil mark follows the last choice
 - Photo: RAF developing (LibRaw), film recipes, reference looks, scopes, JPG and PNG export
 - Several photos at once (up to 40): each keeps its own edit, references and undo steps; one look can be copied to all or to a selection; all export in one ZIP
+- Video: a style sheet from 1 to 5 recordings of reels you like, a storyboard to approve, cuts on the beat, captions from speech (Whisper base, on the device), pauses cut out, sound effects, changes asked for in words, MP4 export
 - Masks: click an object to select it, a brush that selects whole objects, lasso, gradients and ranges; editable outline points; masks stack as layers
 - References: several uploads at once; Unsplash in the browser, plus Flickr, Wikimedia Commons and museums through Openverse in the installed app
 - Motion: one photo becomes a clip of up to 3 seconds, with depth, a painted-in background, a walking camera and wind on plants
@@ -28,6 +29,8 @@ They run on the viewer's computer, single-threaded WebAssembly, and load on firs
 | Depth Anything V2 Small | Motion: how far away things are | `public/motion/model1.js`, `model2.js` |
 | MI-GAN | Motion: what is behind near things | `public/ai/fill.js` |
 | MobileSAM | Masks: selecting objects | `public/ai/see.js`, `cut.js` |
+
+`ai-models/caption_model.py` and `ai-models/pack_captions.py` make the caption model; its worker is `photo-motion/build/hear-worker.js`. `npx vite build --mode reels --outDir dist-reels` builds the reel workspace on its own.
 
 `ai-models/convert.py` turns the original PyTorch weights into ONNX and `ai-models/compress_weights.py` stores the weights in 8 bits while the maths stays in full precision. `photo-motion/build/nets-worker.js` is the worker source (bundled with esbuild into `public/ai/worker.js`).
 

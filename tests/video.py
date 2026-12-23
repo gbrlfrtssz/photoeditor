@@ -23,12 +23,12 @@ with sync_playwright() as p:
   idle=lambda:(pg.wait_for_timeout(150),pg.locator('main:not([hidden]) .busy-bar').first.wait_for(state='detached',timeout=120000))
   B('Video').click();pg.wait_for_timeout(500);pg.screenshot(path='/tmp/v/0.png')
   pg.set_input_files('input[aria-label="Choose photos and clips"]',ph+['/tmp/v/walk.mp4']);idle();pg.wait_for_timeout(500)
-  print('shots',pg.locator('[aria-label^="Shot "]').count());pg.screenshot(path='/tmp/v/1.png')
+  print('files waiting',pg.locator('[aria-label="Your files"] li').count());B('Quick cut').click();idle();pg.wait_for_timeout(400);print('shots',pg.locator('[aria-label^="Shot "]').count());pg.screenshot(path='/tmp/v/1.png')
   # beats
   for n in 'abc':
-    pg.get_by_role('tab',name='Music').click();pg.set_input_files('input[aria-label="Choose a music file"]',f'/tmp/v/{n}.mp3');t=time.time();idle();print(n,pg.get_by_text('beats a minute').first.inner_text(),'true',round(60/np.diff(np.load(f'/tmp/v/{n}.npy')).mean(),1),'start',pg.get_by_role('slider',name='Start at beat').input_value(),'%.1fs'%(time.time()-t))
+    pg.get_by_role('tab',name='Sound').click();pg.set_input_files('input[aria-label="Choose a music file"]',f'/tmp/v/{n}.mp3');t=time.time();idle();print(n,pg.get_by_text('beats a minute').first.inner_text(),'true',round(60/np.diff(np.load(f'/tmp/v/{n}.npy')).mean(),1),'start',pg.get_by_role('slider',name='Start at beat').input_value(),'%.1fs'%(time.time()-t))
   pg.set_input_files('input[aria-label="Choose a music file"]','/tmp/v/a.mp3');idle();pg.screenshot(path='/tmp/v/2.png')
-  pg.get_by_role('tab',name='Create').click();pg.locator('#reel-technique').click();pg.keyboard.type('1 segundo por foto, sem flash');pg.get_by_role('button',name='Idea').click();pg.locator('#reel-idea').click();pg.keyboard.type('calmo, noite de chuva');pg.get_by_role('button',name='Technique').click();print('box keeps',repr(pg.locator('#reel-technique').input_value()));B('15 s').click();B('Create the reel with Claude').click();idle();pg.wait_for_timeout(600)
+  pg.get_by_role('tab',name='Create').click();pg.locator('#reel-technique').click();pg.keyboard.type('1 segundo por foto, sem flash');pg.get_by_role('button',name='Idea').click();pg.locator('#reel-idea').click();pg.keyboard.type('calmo, noite de chuva');pg.get_by_role('button',name='Technique').click();print('box keeps',repr(pg.locator('#reel-technique').input_value()));B('15 s').click();B('Make a new storyboard').click();idle();pg.locator('[aria-label="Scene 1"]').wait_for();B('Make the reel').click();idle();pg.wait_for_timeout(600)
   print('sent',pg.evaluate("(p=>[p.includes('1 segundo por foto'),p.includes('noite de chuva')])(asked.at(-1)[0])"))
   open('/tmp/v/sheet.jpg','wb').write(blob('sheet'));print('header',pg.locator('[data-reel-info]').inner_text(),'texts',pg.locator('[aria-label^="Text: "]').count())
   pg.screenshot(path='/tmp/v/3.png')

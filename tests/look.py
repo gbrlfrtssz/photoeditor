@@ -42,7 +42,7 @@ with sync_playwright() as p:
     for t in('Movement','Wind','Frame'):step('motion '+t,lambda:T(t).click())
     step('video start',lambda:(B('Video').click(),pg.wait_for_timeout(1500)))
     step('reel',lambda:(B('Quick cut').click(),calmed()))
-    for t in('Shot','Text','Music','Look'):step('reel '+t,lambda:((pg.get_by_role('button',name=re.compile('^Shot 2')).click() if tag=='d' else None) if t=='Shot' else None,(B('Close details').click(),pg.wait_for_timeout(500)) if tag=='m' and t!='Shot' else None,T(t).click()))
+    for t in('Shot','Text','Captions','Sound','Look'):step('reel '+t,lambda:((pg.get_by_role('button',name=re.compile('^Shot 2')).click() if tag=='d' else None) if t=='Shot' else None,(B('Close details').click(),pg.wait_for_timeout(500)) if tag=='m' and t!='Shot' else None,T(t).click()))
     step('start again',lambda:(B('Photo').click(),B('Start screen').click()))
     W=720 if tag=='d' else 292;H=round(W*h/w);k=4 if tag=='d' else 8;from PIL import ImageDraw
     for part in range(0,len(pics),8):

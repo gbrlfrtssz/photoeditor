@@ -171,7 +171,7 @@ export default function VideoEditor({ spaces, keysButton, shots, fileOf, shown, 
     const files: File[] = []; let ok = false
     await work('Getting your photos…', async () => { for (const [i, x] of shots.entries()) { setBusy(`Getting photo ${i + 1} of ${shots.length}, with its edit…`); files.push(await fileOf(x.id)) } ok = true })
     if (!ok) return
-    add(files, { graded: true, hold: true }); await queue.current; await then()
+    add(files, { graded: true, hold: !live.current.reel.shots.length }); await queue.current; await then()
   }
 
   // ---------- making the edit ----------
@@ -182,7 +182,7 @@ export default function VideoEditor({ spaces, keysButton, shots, fileOf, shown, 
     const near = o.from == null ? null : { ...track, best: track.beats.reduce((b, t, i) => (Math.abs(t - o.from!) < Math.abs(track.beats[b] - o.from!) ? i : b), 0) }
     const r = toBeats(list.map((x) => x.secs), near ?? track, !!o.fromStart), shots = list.map((x, i) => ({ ...x.shot, beats: r.beats[i] })), sum = r.beats.reduce((a, b) => a + b, 0)
     const words = o.words?.(shots, 60 / r.music.bpm) ?? live.current.reel.words.filter((w) => w.at + w.beats <= sum), look = o.look ?? live.current.reel.look, changed = look !== live.current.reel.look
-    edit((x) => ({ ...x, shots, words, start: r.start, bpm: Math.round(r.music.bpm), look, pulse: o.pulse ?? x.pulse }))
+    edit((x) => ({ ...x, shots, words, start: r.start, bpm: Math.round(r.music.bpm), look, pulse: o.pulse ?? x.pulse }), 'make')
     setTrack({ ...r.music, best: track.best * Math.round(r.music.bpm / track.bpm) })
     setSel(null); time.current = 0
     if (changed) relook(look)
