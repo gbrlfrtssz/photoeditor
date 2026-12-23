@@ -4,11 +4,23 @@ export type Enter = 'cut' | 'flash' | 'zoom' | 'whip' | 'shutter' | 'fade'
 export type Fit = 'fill' | 'blur' | 'print'
 export type Style = 'clean' | 'serif' | 'bold' | 'box'
 export type Anim = 'beat' | 'rise' | 'type' | 'fade' | 'none'
+export type Fx = 'whoosh' | 'hit' | 'shutter' | 'riser' | 'tick'
+/** One spoken word, in seconds of its clip. */
+export interface Said { w: string; a: number; z: number }
+export type CapLook = 'plain' | 'box' | 'mark'
+export interface Caps { on: boolean; look: CapLook; many: number; place: number; size: number }
 export type Place = 'top' | 'middle' | 'bottom'
 /** x and y say which part of the picture to keep in frame, 0..1. `from` is where a clip starts, in seconds. */
-export interface Shot { id: string; media: string; beats: number; motion: Motion; enter: Enter; fit: Fit; x: number; y: number; zoom: number; from: number }
+export interface Shot { id: string; media: string; beats: number; motion: Motion; enter: Enter; fit: Fit; x: number; y: number; zoom: number; from: number
+  /** How loud the clip's own sound is, 0..100. Left out: on when its speech is captioned. */
+  sound?: number
+  /** The effect when the shot comes in. Left out: whatever suits the transition. */
+  fx?: Fx | 'none' }
 export interface Words { id: string; text: string; at: number; beats: number; style: Style; anim: Anim; place: Place; size: number }
-export interface Reel { shots: Shot[]; words: Words[]; pulse: boolean; look: string; bpm: number; start: number; volume: number }
+export interface Reel { shots: Shot[]; words: Words[]; pulse: boolean; look: string; bpm: number; start: number; volume: number
+  /** Sound effects, 0..100. */
+  fx: number
+  caps: Caps; said: Record<string, Said[]> }
 export interface Media { id: string; kind: 'photo' | 'clip'; name: string; width: number; height: number; duration: number; file: Blob; looked: Blob | null; bitmap: ImageBitmap | null; video: HTMLVideoElement | null; thumb: string; facts: string; film: string | null; graded: boolean; ai: boolean
   /** For a photo that was made to move: the photo and how its shot was, to go back to. */
   still?: { media: string; motion: Motion; x: number; y: number; zoom: number } }
@@ -20,9 +32,10 @@ export const FITS: [Fit, string][] = [['fill', 'Fill the frame'], ['blur', 'Whol
 export const STYLES: [Style, string][] = [['clean', 'Clean'], ['serif', 'Serif'], ['bold', 'Bold'], ['box', 'Label']]
 export const ANIMS: [Anim, string][] = [['beat', 'Word by word, on the beat'], ['rise', 'Rise'], ['type', 'Typed'], ['fade', 'Fade'], ['none', 'Just there']]
 export const PLACES: [Place, string][] = [['top', 'Top'], ['middle', 'Middle'], ['bottom', 'Bottom']]
+export const FXS: [Fx | 'none' | 'auto', string][] = [['auto', 'Suits the cut'], ['none', 'None'], ['whoosh', 'Whoosh'], ['hit', 'Hit'], ['shutter', 'Camera shutter'], ['riser', 'Riser into it'], ['tick', 'Tick']]
 export const LIMIT = 40
 
-export const empty = (): Reel => ({ shots: [], words: [], pulse: true, look: '', bpm: 120, start: 0, volume: 90 })
+export const empty = (): Reel => ({ shots: [], words: [], pulse: true, look: '', bpm: 120, start: 0, volume: 90, fx: 0, caps: { on: true, look: 'plain', many: 3, place: 72, size: 100 }, said: {} })
 export const newShot = (m: Media, o: Partial<Shot> = {}): Shot => ({ id: crypto.randomUUID(), media: m.id, beats: m.kind === 'clip' ? 6 : 2, motion: m.kind === 'clip' ? 'still' : 'in', enter: 'cut', fit: 'fill', x: 0.5, y: 0.5, zoom: 1, from: 0, ...o })
 export const newWords = (o: Partial<Words> = {}): Words => ({ id: crypto.randomUUID(), text: 'Your text', at: 0, beats: 4, style: 'serif', anim: 'beat', place: 'middle', size: 100, ...o })
 export const total = (r: Reel) => r.shots.reduce((n, s) => n + s.beats, 0)

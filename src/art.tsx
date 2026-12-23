@@ -21,7 +21,7 @@ export const moveArt = (k: string) => { const go = ({ still: ['0 0', '0 0', 1, 1
 /** The shape of a frame, with the landscape in it. */
 export const frameArt = (ratio: number) => { const h = ratio > 1.4 ? 105 / ratio : 70, w = h * ratio; return `<svg x="${(150 - w * 1.13) / 2}" y="${(100 - h * 1.13) / 2}" width="${w * 1.13}" height="${h * 1.13}" viewBox="0 0 150 100" preserveAspectRatio="xMidYMid slice">${scene(BLUE)}</svg>` }
 
-export const Art = ({ draw }: { draw: string }) => <svg className="art" viewBox="0 0 150 100" preserveAspectRatio="xMidYMid slice" aria-hidden dangerouslySetInnerHTML={{ __html: draw }} />
+export const Art = ({ draw }: { draw: string }) => <svg className="art" viewBox="0 0 150 100" preserveAspectRatio="xMidYMid meet" aria-hidden dangerouslySetInnerHTML={{ __html: draw }} />
 
 /** The steps of a workspace, played one after the other. The pencil sits on the one that moves. */
 export function Steps({ steps, still }: { steps: [string, string][]; still?: boolean }) {

@@ -114,13 +114,13 @@ export async function makeTrack(k: Kit): Promise<Music> {
 }
 
 /** Sends the track to `c`, from second `t` of a reel that lasts `dur` seconds, with a short fade at the end. */
-export function playInto(c: BaseAudioContext, m: Music, g: Grid, volume: number, dur: number, t: number, when: number) {
+export function playInto(c: BaseAudioContext, m: Music, g: Grid, volume: number, dur: number, t: number, when: number, to: AudioNode = c.destination) {
   const s = c.createBufferSource(), v = c.createGain(), fade = Math.min(0.9, dur / 4), end = when + dur - t
   s.buffer = m.buffer
   if (g.loop && g.loop < dur) { s.loop = true; s.loopStart = g.from; s.loopEnd = g.from + g.loop }
   v.gain.setValueAtTime(volume / 100, when)
   v.gain.setValueAtTime(volume / 100, Math.max(when, end - fade)); v.gain.linearRampToValueAtTime(0, Math.max(when + 0.01, end))
-  s.connect(v).connect(c.destination)
+  s.connect(v).connect(to)
   s.start(when, g.from + (g.loop ? t % g.loop : t)); s.stop(Math.max(when + 0.01, end))
   return { stop: () => { try { s.stop() } catch { /* already ended */ } s.disconnect() }, gain: v }
 }

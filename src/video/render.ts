@@ -3,14 +3,14 @@ import { registerAacEncoder } from '@mediabunny/aac-encoder'
 import { ALL_FORMATS, AudioBufferSource, BlobSource, BufferTarget, canEncodeAudio, canEncodeVideo, CanvasSink, CanvasSource, Input, Mp4OutputFormat, Output } from 'mediabunny'
 import { draw, loadFonts, tail, type Frame } from './draw'
 import { grid, starts, type Media, type Music, type Reel, type Shot } from './model'
-import { playInto } from './music'
+import { isHeard, loadSound, play } from './sound'
 
 export const FPS = 30, WIDTH = 1080, HEIGHT = 1920
 let aac = false
 export async function makeVideo(reel: Reel, media: Media[], music: Music | null, withMusic: boolean, onStep: (part: number) => void, signal: AbortSignal): Promise<Blob> {
   if (typeof VideoEncoder === 'undefined' || !(await canEncodeVideo('avc', { width: WIDTH, height: HEIGHT, bitrate: 12e6 }))) throw new Error('This browser cannot make MP4 video. Open the page in Chrome or Edge on a computer.')
   await loadFonts()
-  const g = grid(reel, music), at = starts(reel), dur = g.time(at[at.length - 1]), frames = Math.max(1, Math.round(dur * FPS)), sound = withMusic && !!music && reel.volume > 0
+  const g = grid(reel, music), at = starts(reel), dur = g.time(at[at.length - 1]), frames = Math.max(1, Math.round(dur * FPS)), sound = (withMusic && !!music && reel.volume > 0) || isHeard(reel, media)
   if (sound && !aac && !(await canEncodeAudio('aac'))) { registerAacEncoder(); aac = true }
   const canvas = new OffscreenCanvas(WIDTH, HEIGHT), c = canvas.getContext('2d', { alpha: false })!
   const out = new Output({ format: new Mp4OutputFormat({ fastStart: 'in-memory' }), target: new BufferTarget() })
@@ -33,9 +33,9 @@ export async function makeVideo(reel: Reel, media: Media[], music: Music | null,
   const close = (id: string) => { const o = opened.get(id); if (!o) return; o.still?.close(); o.run?.return(undefined).catch(() => {}); o.input?.dispose(); opened.delete(id) }
   try {
     await out.start()
-    if (audio && music) {
+    if (audio) {
       const mix = new OfflineAudioContext(2, Math.ceil((frames / FPS) * 48000), 48000)
-      playInto(mix, music, g, reel.volume, frames / FPS, 0, 0)
+      play(mix, reel, withMusic ? music : null, g, await loadSound(reel, media), frames / FPS, 0, 0)
       await audio.add(await mix.startRendering()); audio.close()
     }
     let i = -1

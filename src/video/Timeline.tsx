@@ -61,7 +61,7 @@ export default function Timeline({ reel, media, music, g, sel, playhead, onSel, 
             {reel.shots.map((s, i) => {
               const m = media.get(s.media), on = sel?.id === s.id
               return (
-                <div key={s.id} role="button" tabIndex={0} aria-pressed={on} aria-label={`Shot ${i + 1}, ${m?.name}, ${s.beats} ${s.beats === 1 ? 'beat' : 'beats'}`} onFocus={(e) => e.target === e.currentTarget && e.target.matches(':focus-visible') && onSel({ kind: 'shot', id: s.id })}
+                <div key={s.id} role="button" tabIndex={0} aria-pressed={on} aria-label={`Shot ${i + 1}, ${m?.name}, ${+s.beats.toFixed(1)} ${s.beats === 1 ? 'beat' : 'beats'}`} onFocus={(e) => e.target === e.currentTarget && e.target.matches(':focus-visible') && onSel({ kind: 'shot', id: s.id })}
                   className={`absolute inset-y-0 cursor-grab touch-none bg-raised bg-left bg-repeat-x select-none ${on ? 'z-10' : ''} ${held === s.id ? 'z-20 cursor-grabbing opacity-85' : ''}`}
                   style={{ left: at[i] * px, width: s.beats * px - 3, backgroundImage: m && `url(${m.thumb})`, backgroundSize: 'auto 100%' }} onPointerDown={down('move', s.id, 0)}>
                   {s.enter !== 'cut' && <span aria-hidden className="absolute top-0 left-0 size-0 border-t-[11px] border-r-[11px] border-t-powder border-r-transparent" />}

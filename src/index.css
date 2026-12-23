@@ -164,6 +164,12 @@
   .steps.three svg.art { max-height: 40vh; }
   .steps p { margin-top: 12px; font-size: clamp(16px, 1.5vw, 21px); font-weight: 500; }
   .blue.over li:first-child svg.art { transform: scale(1.05); }
+  .steps.reel-steps { align-items: start; }
+  .steps.reel-steps svg.art { max-height: 25vh; }
+  .blue .field { background: #fff; }
+  .blue .btn { background: #fff; }
+  .blue .btn:hover:enabled { background: #e6f0f7; }
+  .blue .seg button[aria-pressed='true'] { background: #fff; }
   .art * { transform-box: fill-box; }
   .on .drop { animation: drop 0.7s var(--ease-out) both; }
   .on .drop.b { animation-delay: 0.14s; }
@@ -223,6 +229,8 @@
     .blue { grid-template-rows: auto auto 1fr; padding-top: 6px; }
     .steps { grid-template-columns: 1fr 1fr; align-content: center; }
     .steps.three { grid-template-columns: 1fr; }
+    .steps.reel-steps { gap: 30px; }
+    .steps.reel-steps svg.art { max-height: 17vh; }
     .steps.three li { display: grid; grid-template-columns: 45% 1fr; gap: 16px; align-items: center; }
     .pop { left: 8px; right: 8px; width: auto; }
   }

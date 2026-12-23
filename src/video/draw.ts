@@ -1,4 +1,5 @@
 /* Draws one moment of the reel. The preview and the export both use this, so they match. */
+import { drawCaption } from './captions'
 import { starts, type Grid, type Reel, type Shot, type Words } from './model'
 
 export type Frame = { image: CanvasImageSource; width: number; height: number } | null
@@ -124,6 +125,8 @@ export function draw(c: Ctx, W: number, H: number, reel: Reel, g: Grid, t: numbe
     for (let k = 0; k < 6; k++) { const q = turn + (k * Math.PI) / 3; c[k ? 'lineTo' : 'moveTo'](W / 2 + r * Math.cos(q), H / 2 + r * Math.sin(q)) }
     c.closePath(); c.fillStyle = '#080808'; c.fill('evenodd')
   }
+  const said = reel.caps.on && reel.said[s.media]
+  if (said && said.length) drawCaption(c, W, H, reel.caps, said, s.from + u)
   const end = g.time(at[n])
   for (const w of reel.words) { const x = g.time(w.at), z = Math.min(end, g.time(w.at + w.beats)); if (t >= x - 1e-4 && t < z) write(c, W, H, w, t - x, z - t, z - x, g.time(w.at + 1) - x) }
 }
