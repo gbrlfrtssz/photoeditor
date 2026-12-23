@@ -2,8 +2,8 @@
 import type { Point } from '../types'
 import { infer, load } from './net'
 
-const N = 1024, M = 256
-interface Seen { key: string; e: Float32Array; w: number; h: number; s: number }
+const N = 1024, M = 256, G = 768
+interface Seen { e: Float32Array; w: number; h: number; guide: Float32Array; gw: number; gh: number }
 let last: Promise<Seen> | null = null, lastKey = ''
 /** Looking at the photo takes a moment, once; every selection after that is quick. */
 export function look(key: string, blob: () => Promise<Blob>): Promise<Seen> {
@@ -16,7 +16,9 @@ export function look(key: string, blob: () => Promise<Blob>): Promise<Seen> {
     const d = x.getImageData(0, 0, w, h).data, t = new Float32Array(3 * N * N), mean = [123.675, 116.28, 103.53], std = [58.395, 57.12, 57.375]
     for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) for (let k = 0; k < 3; k++) t[k * N * N + j * N + i] = (d[(j * w + i) * 4 + k] - mean[k]) / std[k]
     const [e] = await infer('see', { 0: [t, [1, 3, N, N]] })
-    return { key, e, w, h, s }
+    const gw = Math.round((w * G) / N), gh = Math.round((h * G) / N), c2 = new OffscreenCanvas(gw, gh), x2 = c2.getContext('2d')!; x2.imageSmoothingQuality = 'high'; x2.drawImage(c, 0, 0, gw, gh)
+    const p2 = x2.getImageData(0, 0, gw, gh).data, guide = new Float32Array(gw * gh); for (let i = 0; i < guide.length; i++) guide[i] = (p2[i * 4] * 0.3 + p2[i * 4 + 1] * 0.59 + p2[i * 4 + 2] * 0.11) / 255
+    return { e, w, h, guide, gw, gh }
   })())
   p.catch(() => { if (last === p) { last = null; lastKey = '' } })
   return p
@@ -28,14 +30,13 @@ export async function select(v: Seen, p: Prompt): Promise<{ levels: Point[][][];
   p.points.forEach((q) => put(q, 1))
   if (p.box) { put(p.box[0], 2); put(p.box[1], 3) } else put([0, 0], -1)
   const [masks, scores] = await infer('cut', { e: [v.e.slice(), [1, 256, 64, 64]], c: [Float32Array.from(c), [1, l.length, 2]], l: [Float32Array.from(l), [1, l.length]], m: [new Float32Array(M * M), [1, 1, M, M]], h: [new Float32Array(1), [1]] })
-  const w = Math.round((v.w / N) * M), h = Math.round((v.h / N) * M), at = p.points.length ? p.points : [[(p.box![0][0] + p.box![1][0]) / 2, (p.box![0][1] + p.box![1][1]) / 2] as Point]
+  const w = v.gw, h = v.gh, k = M / G, at = p.points.length ? p.points : [[(p.box![0][0] + p.box![1][0]) / 2, (p.box![0][1] + p.box![1][1]) / 2] as Point]
   // With a box or many points one answer is meant; a single click can mean a part or the whole thing.
   const single = !!p.box || p.points.length > 3, all = (single ? [0, 1, 2, 3] : [1, 2, 3]).map((i) => {
-    const g = new Float32Array(w * h)
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) g[y * w + x] = masks[i * M * M + y * M + x]
+    const g = follow(v, (x, y) => { const u = Math.max(0, (x + 0.5) * k - 0.5), t = Math.max(0, (y + 0.5) * k - 0.5), a = u | 0, b = t | 0, c = Math.min(M - 1, a + 1), d = Math.min(M - 1, b + 1), o = i * M * M, fu = u - a, ft = t - b; return (masks[o + b * M + a] * (1 - fu) + masks[o + b * M + c] * fu) * (1 - ft) + (masks[o + d * M + a] * (1 - fu) + masks[o + d * M + c] * fu) * ft })
     const area = keep(g, w, h, at, !!p.box)
     return { g, area, score: scores[i], hit: p.points.filter(([a, b]) => g[Math.min(h - 1, Math.floor(b * h)) * w + Math.min(w - 1, Math.floor(a * w))] > 0).length }
-  }).filter((x) => x.area > 12)
+  }).filter((x) => x.area > 100)
   if (!all.length) return { levels: [], best: 0 }
   if (single) { const top = all.reduce((a, b) => (b.score + b.hit * 0.1 > a.score + a.hit * 0.1 ? b : a)); return { levels: [outline(top.g, w, h)], best: 0 } }
   all.sort((a, b) => a.area - b.area)
@@ -43,6 +44,23 @@ export async function select(v: Seen, p: Prompt): Promise<{ levels: Point[][][];
   let best = 0
   list.forEach((x, i) => { if (x.score > high - 0.12 && x.area < w * h * 0.8) best = i })
   return { levels: list.map((x) => outline(x.g, w, h)), best }
+}
+/** The network answers on a coarse grid. A guided filter (He et al.) moves its edge onto the edge in the photo. */
+function follow({ guide: I, gw: w, gh: h }: Seen, logit: (x: number, y: number) => number) {
+  const n = w * h, p = new Float32Array(n), R = 6, eps = 4e-4
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) p[y * w + x] = 1 / (1 + Math.exp(-1.5 * logit(x, y)))
+  const mean = (a: Float32Array) => {
+    const t = new Float32Array(n), o = new Float32Array(n)
+    for (let y = 0; y < h; y++) { let s = 0, c = 0; for (let x = -R; x < w; x++) { if (x + R < w) { s += a[y * w + x + R]; c++ } if (x - R - 1 >= 0) { s -= a[y * w + x - R - 1]; c-- } if (x >= 0) t[y * w + x] = s / c } }
+    for (let x = 0; x < w; x++) { let s = 0, c = 0; for (let y = -R; y < h; y++) { if (y + R < h) { s += t[(y + R) * w + x]; c++ } if (y - R - 1 >= 0) { s -= t[(y - R - 1) * w + x]; c-- } if (y >= 0) o[y * w + x] = s / c } }
+    return o
+  }
+  const mul = (a: Float32Array, b: Float32Array) => { const o = new Float32Array(n); for (let i = 0; i < n; i++) o[i] = a[i] * b[i]; return o }
+  const mI = mean(I), mp = mean(p), ip = mean(mul(I, p)), ii = mean(mul(I, I)), a = new Float32Array(n), b = new Float32Array(n)
+  for (let i = 0; i < n; i++) { a[i] = (ip[i] - mI[i] * mp[i]) / (ii[i] - mI[i] * mI[i] + eps); b[i] = mp[i] - a[i] * mI[i] }
+  const ma = mean(a), mb = mean(b), o = new Float32Array(n)
+  for (let i = 0; i < n; i++) o[i] = (ma[i] * I[i] + mb[i] - 0.5) * 8
+  return o
 }
 /** Drops the bits that are not joined to what was pointed at. Returns how many pixels stay. */
 function keep(g: Float32Array, w: number, h: number, at: Point[], boxed: boolean) {
@@ -77,7 +95,7 @@ export function outline(g: Float32Array, w: number, h: number): Point[][] {
     const s = next.keys().next().value!, loop: Point[] = []
     let k: number | undefined = s
     while (k !== undefined && next.has(k)) { loop.push(pos.get(k)!); const n: number = next.get(k)!; next.delete(k); k = n }
-    if (loop.length > 9) out.push(simplify(loop, w / h, 0.0016))
+    if (loop.length > 9) out.push(simplify(loop, w / h, 0.0009))
   }
   return out.filter((p) => p.length > 3).sort((a, b) => b.length - a.length).slice(0, 12)
 }

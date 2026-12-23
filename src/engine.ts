@@ -281,15 +281,48 @@ function finish(p: Pic, c: Config): Pic {
 // ---------- masks ----------
 
 const GRID = 1000
+const areas = new Map<string, Float32Array>()
+/** Squared distance to the nearest zero of f, along one line (Felzenszwalb and Huttenlocher). */
+function near1(f: Float32Array, n: number, v: Int32Array, z: Float32Array, out: Float32Array) {
+  let k = 0
+  v[0] = 0; z[0] = -1e20; z[1] = 1e20
+  for (let q = 1; q < n; q++) { let s: number; do { const p = v[k]; s = (f[q] + q * q - f[p] - p * p) / (2 * q - 2 * p) } while (s <= z[k] && --k > -1); v[++k] = q; z[k] = s; z[k + 1] = 1e20 }
+  for (let q = 0, i = 0; q < n; q++) { while (z[i + 1] < q) i++; out[q] = (q - v[i]) ** 2 + f[v[i]] }
+}
+function edgeDistance(on: Uint8Array, want: number, w: number, h: number) {
+  const g = new Float32Array(w * h), n = Math.max(w, h), f = new Float32Array(n), o = new Float32Array(n), v = new Int32Array(n + 1), z = new Float32Array(n + 2)
+  for (let x = 0; x < w; x++) { for (let y = 0; y < h; y++) f[y] = on[y * w + x] === want ? 0 : 1e9; near1(f, h, v, z, o); for (let y = 0; y < h; y++) g[y * w + x] = o[y] }
+  for (let y = 0; y < h; y++) { for (let x = 0; x < w; x++) f[x] = g[y * w + x]; near1(f, w, v, z, o); for (let x = 0; x < w; x++) g[y * w + x] = Math.sqrt(o[x]) }
+  return g
+}
+/** A filled outline with its edge moved by `grow` and softened by `feather`, both 0..100 of 6% of the long side. */
+function areaCover(area: Point[][], grow: number, feather: number, w: number, h: number) {
+  const id = JSON.stringify([area, grow, feather, w, h]), old = areas.get(id)
+  if (old) return old
+  const x = new OffscreenCanvas(w, h).getContext('2d', { willReadFrequently: true })!
+  x.beginPath(); for (const p of area) { p.forEach(([a, b], i) => (i ? x.lineTo(a * w, b * h) : x.moveTo(a * w, b * h))); x.closePath() }
+  x.fill('evenodd')
+  const px = x.getImageData(0, 0, w, h).data, out = new Float32Array(w * h), push = (grow / 100) * 0.06 * GRID, soft = (feather / 100) * 0.06 * GRID
+  if (!push && soft < 0.5) for (let i = 0; i < out.length; i++) out[i] = px[i * 4 + 3] / 255
+  else {
+    const on = new Uint8Array(w * h); for (let i = 0; i < on.length; i++) on[i] = px[i * 4 + 3] > 127 ? 1 : 0
+    const out1 = edgeDistance(on, 1, w, h), in1 = edgeDistance(on, 0, w, h), s = Math.max(0.7, soft)
+    for (let i = 0; i < out.length; i++) out[i] = smooth(-s, s, (on[i] ? in1[i] - 0.5 : 0.5 - out1[i]) + push)
+  }
+  if (areas.size > 24) areas.delete(areas.keys().next().value!)
+  areas.set(id, out)
+  return out
+}
 const painted = new Map<string, { g: Float32Array; w: number; h: number }>()
 /** Brush strokes drawn on a fixed grid, so the preview and the export get the same shape. `base` is what they start from. */
-function paint(strokes: Stroke[], ratio: number, start: (x: number, y: number) => number, key: string) {
-  const id = JSON.stringify(strokes) + key + ratio
+function paint(strokes: Stroke[], ratio: number, start: (x: number, y: number) => number, key: string, grow = 0, feather = 0) {
+  const id = JSON.stringify(strokes.map((s) => ({ ...s, levels: 0 }))) + key + ratio + '/' + grow + '/' + feather
   const old = painted.get(id)
   if (old) return old
   const w = ratio >= 1 ? GRID : Math.max(1, Math.round(GRID * ratio)), h = ratio >= 1 ? Math.max(1, Math.round(GRID / ratio)) : GRID, g = new Float32Array(w * h)
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) g[y * w + x] = start((x + 0.5) / w, (y + 0.5) / h)
   for (const s of strokes) {
+    if (s.area) { const c = areaCover(s.area, s.erase ? -grow : grow, feather, w, h); for (let i = 0; i < g.length; i++) if (c[i]) g[i] = s.erase ? g[i] * (1 - c[i]) : Math.max(g[i], c[i]); continue }
     const R = Math.max(1, s.size * GRID), inner = R * (1 - s.feather / 100) * 0.98, cov = new Float32Array(w * h), P = s.points.map(([x, y]) => [x * w, y * h])
     for (let i = 0; i < P.length; i++) {
       const [ax, ay] = P[i], [bx, by] = P[Math.min(i + 1, P.length - 1)], ux = bx - ax, uy = by - ay, L = ux * ux + uy * uy
@@ -311,14 +344,14 @@ function paint(strokes: Stroke[], ratio: number, start: (x: number, y: number) =
 /** How strongly a mask covers each pixel, 0..1. Ranges read the original photo, so edits never move the selection. */
 export function maskAlpha(src: Pic, m: Mask): Float32Array {
   const { width: w, height: h, data: d } = src, out = new Float32Array(w * h), ratio = w / h, [ax, ay] = m.a, [bx, by] = m.b
-  const ux = (bx - ax) * ratio, uy = by - ay, L = ux * ux + uy * uy, inner = 1 - m.feather / 100
+  const ux = (bx - ax) * ratio, uy = by - ay, L = ux * ux + uy * uy, inner = 1 - m.feather / 100, turn = ((m.angle ?? 0) * Math.PI) / 180, tc = Math.cos(turn), ts = Math.sin(turn), drawn = m.type === 'brush' || m.type === 'object' || m.type === 'shape'
   const shape = (x: number, y: number) => {
-    if (m.type === 'brush') return 0
+    if (drawn) return 0
     if (m.type === 'linear') return L < 1e-6 ? 0 : 1 - smooth(0, 1, ((x - ax) * ratio * ux + (y - ay) * uy) / L)
-    if (m.type === 'radial') return 1 - smooth(inner * 0.98, 1, Math.hypot((x - ax) / Math.max(bx, 1e-3), (y - ay) / Math.max(by, 1e-3)))
+    if (m.type === 'radial') return 1 - smooth(inner * 0.98, 1, Math.hypot(((x - ax) * ratio * tc + (y - ay) * ts) / Math.max(bx * ratio, 1e-3), ((y - ay) * tc - (x - ax) * ratio * ts) / Math.max(by, 1e-3)))
     return 1
   }
-  const pt = m.strokes.length || m.type === 'brush' ? paint(m.strokes, ratio, shape, JSON.stringify([m.type, m.a, m.b, m.feather])) : null
+  const pt = m.strokes.length || drawn ? paint(m.strokes, ratio, shape, JSON.stringify([m.type, m.a, m.b, m.feather, m.angle]), m.grow ?? 0, drawn ? (m.type === 'brush' ? 4 : m.feather) : 4) : null
   const lo = m.range[0] / 100, hi = m.range[1] / 100, ranged = lo > 0 || hi < 1, soft = 0.02 + (m.feather / 100) * 0.16
   for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) {
     let v: number
@@ -339,21 +372,23 @@ export function maskAlpha(src: Pic, m: Mask): Float32Array {
   return out
 }
 
-function local(base: Pic, src: Pic, m: Mask): Pic {
-  const c = { ...neutral(), ...m.adjust }
-  if (!m.on || !Object.values(m.adjust).some(Boolean)) return base
-  const a = maskAlpha(src, m), e = tone(detail(base, c), c).data, d = new Uint8ClampedArray(base.data)
-  for (let i = 0, q = 0; i < a.length; i++, q += 4) if (a[i] > 0.002) for (let j = 0; j < 3; j++) d[q + j] += (e[q + j] - d[q + j]) * a[i]
+/** The layers that change something, bottom first. One that covers those below it counts even without an edit of its own. */
+const layers = (c: Config) => { const on = c.masks.filter((m) => m.on && (m.amount ?? 100) > 0); return on.filter((m, i) => Object.values(m.adjust).some(Boolean) || (m.cover && i > 0)) }
+
+function local(base: Pic, below: Pic, src: Pic, m: Mask): Pic {
+  const c = { ...neutral(), ...m.adjust }, from = m.cover ? base : below
+  const a = maskAlpha(src, m), f = (m.amount ?? 100) / 100, e = Object.values(m.adjust).some(Boolean) ? tone(detail(from, c), c).data : from.data, d = new Uint8ClampedArray(below.data)
+  for (let i = 0, q = 0; i < a.length; i++, q += 4) if (a[i] > 0.002) for (let j = 0; j < 3; j++) d[q + j] += ((m.cover ? base.data[q + j] + (e[q + j] - base.data[q + j]) * f : d[q + j] + (e[q + j] - d[q + j]) * f) - d[q + j]) * a[i]
   return { data: d, width: base.width, height: base.height }
 }
 
 function renderScene(src: Pic, c: Config): Pic {
-  const p = develop(detail(src, c), c), on = c.masks.filter((m) => m.on && Object.values(m.adjust).some(Boolean)), base = on.length > 1 ? new Uint8ClampedArray(p.data) : p.data, d = p.data
+  const p = develop(detail(src, c), c), on = layers(c), base = on.length > 1 ? new Uint8ClampedArray(p.data) : p.data, d = p.data
   let view: Pic | null = null
   for (const m of on) {
     if (m.type === 'colour' || m.range[0] > 0 || m.range[1] < 100) view ??= seen(src)
-    const a = maskAlpha(view ?? src, m), n = withMask(c, m.adjust), e = develop(detail(src, n), n).data
-    for (let i = 0, q = 0; i < a.length; i++, q += 4) if (a[i] > 0.002) for (let j = 0; j < 3; j++) d[q + j] += (e[q + j] - base[q + j]) * a[i]
+    const a = maskAlpha(view ?? src, m), f = (m.amount ?? 100) / 100, n = withMask(c, m.adjust), e = develop(detail(src, n), n).data
+    for (let i = 0, q = 0; i < a.length; i++, q += 4) if (a[i] > 0.002) for (let j = 0; j < 3; j++) { const own = (e[q + j] - base[q + j]) * f; d[q + j] += (m.cover ? base[q + j] + own - d[q + j] : own) * a[i] }
   }
   return finish(p, c)
 }
@@ -361,8 +396,9 @@ function renderScene(src: Pic, c: Config): Pic {
 /** Returns a new picture; the input is never modified. */
 export function render(src: Pic, c: Config): Pic {
   if (src.scene) return renderScene(src, c)
-  let p = tone(detail(src, c), c)
-  for (const m of c.masks) p = local(p, src, m)
+  const base = tone(detail(src, c), c)
+  let p = base
+  for (const m of layers(c)) p = local(base, p, src, m)
   return finish(p, c)
 }
 

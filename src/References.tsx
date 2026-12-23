@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent, type RefObject } from 'react'
-import { embedReady } from './claude'
+import { Segments } from './chrome'
+import { embedReady, type Desktop } from './claude'
+import { MAX_REFS } from './config'
+import { bring, gallery, search, type Found } from './openverse'
 import { openPictures, readTransfer, type Pickup } from './pickup'
 import { Busy, Notice, Palette } from './ui'
 import type { Reference } from './types'
@@ -9,6 +12,9 @@ const SITES: [string, (q: string) => string][] = [
   ['Pinterest', (q) => `https://www.pinterest.com/search/pins/?q=${enc(q)}`],
   ['Instagram (Google)', (q) => `https://www.google.com/search?udm=2&q=${enc(q + ' photography site:instagram.com')}`],
   ['Behance', (q) => `https://www.behance.net/search/images?search=${enc(q)}`],
+  ['Flickr', (q) => `https://www.flickr.com/search/?text=${enc(q)}`],
+  ['Pexels', (q) => `https://www.pexels.com/search/${enc(q)}/`],
+  ['Openverse', (q) => `https://openverse.org/search/image?q=${enc(q)}`],
   ['500px', (q) => `https://500px.com/search?q=${enc(q)}&type=photos`],
   ['Google Images', (q) => `https://www.google.com/search?udm=2&q=${enc(q + ' photography')}`],
 ]
@@ -38,6 +44,27 @@ function Unsplash({ query, box }: { query: string; box: RefObject<HTMLDivElement
     <div ref={box} title={`Unsplash photos: ${query}`} />
     {off && <Notice>Unsplash results cannot be shown here. Check that Unsplash is connected to Claude, or <a className="link" href={`https://unsplash.com/s/photos/${enc(query)}`} target="_blank" rel="noreferrer">open this search on Unsplash</a>.</Notice>}
   </>
+}
+
+/** Openverse results with one click to pick each and one button to use them all. Only in the installed app. */
+function FreePhotos({ query, room, api, onUse }: { query: string; room: number; api: Desktop; onUse: (f: Promise<Pickup>) => Promise<void> }) {
+  const [list, setList] = useState<Found[]>([]), [page, setPage] = useState(1), [end, setEnd] = useState(false), [busy, setBusy] = useState(''), [error, setError] = useState(''), [on, setOn] = useState<string[]>([])
+  const turn = useRef(0)
+  const load = async (n: number) => {
+    const id = ++turn.current
+    setBusy('Searching Flickr, Wikimedia Commons and museums…'); setError('')
+    try { const more = await search(api, query, n); if (id !== turn.current) return; setList((x) => (n === 1 ? more : [...x, ...more.filter((m) => !x.some((y) => y.id === m.id))])); setPage(n); setEnd(!more.length || n >= 12) } catch (e) { if (id === turn.current) setError((e as Error).message) } finally { if (id === turn.current) setBusy('') }
+  }
+  useEffect(() => { setList([]); setOn([]); load(1); return () => { turn.current++ } }, [query])
+  const use = async () => { setBusy('Bringing the photos in…'); setError(''); try { const f = await bring(api, list.filter((x) => on.includes(x.id))); setOn([]); setBusy(''); await onUse(openPictures(f)) } catch (e) { setError((e as Error).message) } finally { setBusy('') } }
+  return <div>
+    {on.length > 0 && <div className="sticky top-0 z-10 mb-2 flex items-center justify-between gap-3 rounded-md bg-raised px-3 py-2"><span>{on.length === 1 ? '1 photo picked' : `${on.length} photos picked`}</span><button className="btn-main" disabled={!!busy} onClick={use}>{on.length === 1 ? 'Use this photo' : `Use ${on.length} photos`}</button></div>}
+    <ul className="columns-2 gap-2 sm:columns-3 xl:columns-4">{list.map((x) => <li key={x.id} className="mb-3 break-inside-avoid">
+      <button className={`block w-full overflow-hidden rounded-sm ${on.includes(x.id) ? 'outline-3 -outline-offset-3 outline-powder' : ''}`} aria-pressed={on.includes(x.id)} disabled={!on.includes(x.id) && on.length >= room} onClick={() => setOn((o) => (o.includes(x.id) ? o.filter((i) => i !== x.id) : [...o, x.id]))}><img src={x.thumb} alt={x.title} className="w-full" /></button>
+      <p className="mt-0.5 truncate text-dim"><a className="link" href={x.page || undefined} target="_blank" rel="noreferrer" title={x.title}>{x.by}</a>, {x.licence}</p></li>)}</ul>
+    {error && <Notice bad onRetry={() => load(list.length ? page + 1 : 1)}>{error}</Notice>}
+    {busy ? <Busy>{busy}</Busy> : !error && (list.length ? !end && <button className="btn" onClick={() => load(page + 1)}>Show more</button> : <p className="text-dim">No free photos match this search. Try fewer or simpler words.</p>)}
+  </div>
 }
 
 const KEY = /Mac|iPhone|iPad/.test(navigator.platform) ? 'Cmd+V' : 'Ctrl+V'
@@ -84,6 +111,8 @@ export default function References({ refs, done, queries, thinking, error, worki
   const [query, setQuery] = useState(''), [text, setText] = useState('')
   const pick = useRef<HTMLInputElement>(null), tray = useRef<HTMLDivElement>(null), results = useRef<HTMLDivElement>(null)
   const [note, setNote] = useState(''), [opening, setOpening] = useState(false), [stay, setStay] = useState(keep.current)
+  const [free, setFree] = useState<Awaited<ReturnType<typeof gallery>>>(null), [source, setSource] = useState<'free' | 'unsplash'>('unsplash')
+  useEffect(() => { gallery().then((g) => { setFree(g); if (g?.ready) setSource('free') }) }, [])
   const started = useRef(new Set<string>())
   async function take(found: Promise<Pickup>) {
     setNote(''); setOpening(true)
@@ -100,13 +129,13 @@ export default function References({ refs, done, queries, thinking, error, worki
   useEffect(() => {
     if (working || !stay) return
     const next = fresh.filter((r) => !started.current.has(r.id))
-    if (next.length) { [next[0], ...fresh.slice(0, 3)].forEach((r) => started.current.add(r.id)); onCreate() }
+    if (next.length) { fresh.forEach((r) => started.current.add(r.id)); onCreate() }
   })
   const search = (e: FormEvent) => { e.preventDefault(); if (text.trim()) setQuery(text.trim()) }
-  const touch = matchMedia('(pointer: coarse)').matches, full = refs.length >= 6
-  const title = over ? 'Drop it to use this photo' : opening ? 'Opening the photo…' : full ? 'Six references is the limit. Remove one to add another.' : touch ? 'Copy a photo, then hold here and choose Paste'
+  const touch = matchMedia('(pointer: coarse)').matches, full = refs.length >= MAX_REFS
+  const title = over ? 'Drop to use as references' : opening ? 'Opening the photos…' : full ? `${MAX_REFS} references is the limit. Remove one to add another.` : touch ? 'Copy a photo, then hold here and choose Paste'
     : focus === 'away' || focus === 'results' ? `Copied it? Click here, then press ${KEY}` : picked ? `Now press ${KEY}` : `Copy a photo, then press ${KEY}`
-  const help = picked && focus === 'results' ? 'Right-click the photo and choose Copy image first.' : picked ? 'No Copy image in the menu? Download the photo, then drop the file here.' : 'Or drop a photo or a file here. The edit starts by itself.'
+  const help = picked && focus === 'results' ? 'Right-click the photo and choose Copy image first.' : picked ? 'No Copy image in the menu? Download the photo, then drop the file here.' : "Or drop photos here, one or several. Each becomes an edit."
   return (
     <div className="flex h-full flex-col">
       <section className="border-b border-line px-4 py-3 lg:px-6" aria-label="Add a reference">
@@ -117,7 +146,7 @@ export default function References({ refs, done, queries, thinking, error, worki
             <span className="block text-lg font-semibold">{title}</span>
             <span className="block min-h-[2lh] text-dim sm:min-h-0">{help}</span>
           </div>
-          <button className="btn" onClick={() => pick.current?.click()}>Choose files</button>
+          <button className="btn" onClick={() => pick.current?.click()}>Upload photos</button>
         </div>
         <input ref={pick} type="file" multiple accept="image/jpeg,image/png,image/webp,image/avif,image/gif" className="hidden" aria-label="Choose reference photos" onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ''; if (f.length) take(openPictures(f)) }} />
         <div role="status">{(note || error) && <div className="mt-2"><Notice bad>{note || error}</Notice></div>}</div>
@@ -140,11 +169,13 @@ export default function References({ refs, done, queries, thinking, error, worki
         <form className="mt-3 flex gap-2" onSubmit={search}><input id="ref-search" className="field" aria-label="Search for references" placeholder="Or write your own search" value={text} onChange={(e) => setText(e.target.value)} /><button className="btn" disabled={!text.trim()}>Search</button></form>
         {query && <>
           <p className="mt-3">Same search on {[['Unsplash', (q: string) => `https://unsplash.com/s/photos/${enc(q)}`] as const, ...SITES].map(([n, f], i) => <span key={n}>{i > 0 && ', '}<a className="link" href={f(query)} target="_blank" rel="noreferrer">{n}</a></span>)}.</p>
-          <p className="mb-3 text-dim">With one of these in a window beside this one, drag a photo straight in. Photos in the panel below cannot be dragged, so copy them.</p>
-          <Unsplash query={query} box={results} />
+          <p className="mb-3 text-dim">{source === 'unsplash' ? 'With one of these in a window beside this one, drag a photo straight in. Photos in the panel below cannot be dragged, so copy them.' : 'With one of these in a window beside this one, drag a photo straight in, or click photos below to pick them.'}</p>
+          {free?.ready && <Segments label="Photo source" value={source} options={[['free', 'Flickr, Wikimedia, museums'], ['unsplash', 'Unsplash']]} onChange={setSource} className="-ml-2 mb-3" />}
+          {free?.ready && source === 'free' ? <FreePhotos query={query} room={MAX_REFS - refs.length} api={free.api} onUse={take} /> : <Unsplash query={query} box={results} />}
+          {free?.install && <div className="mt-4 border-t border-line pt-3"><p className="mb-2 text-dim">Installed as an app, this page also shows free photos from Flickr, Wikimedia Commons and museums here, and you can pick several with a click. A browser page is not allowed to load them. The app will ask to run programs; that is for downloading the photos.</p><button className="btn" onClick={() => free.api.install[free.install!]!().then(() => gallery().then(setFree), () => setNote('Claude could not install the app here. Use Install as app in the menu of this artifact.'))}>{free.install === 'open' ? 'Open the app' : 'Install as app'}</button></div>}
         </>}
       </div>
-      {todo > 0 && <div className="flex items-center justify-between gap-3 border-t border-line bg-panel px-4 py-3 lg:px-6"><span>{todo === 1 ? 'One new reference' : `${todo} new references`}</span><button className="btn-main" disabled={working} onClick={onCreate}>{working ? 'Creating…' : todo === 1 ? 'Create editing direction' : `Create ${Math.min(3, todo)} editing directions`}</button></div>}
+      {todo > 0 && <div className="flex items-center justify-between gap-3 border-t border-line bg-panel px-4 py-3 lg:px-6"><span>{todo === 1 ? 'One new reference' : `${todo} new references`}</span><button className="btn-main" disabled={working} onClick={onCreate}>{working ? 'Creating…' : todo === 1 ? 'Create editing direction' : `Create ${todo} editing directions`}</button></div>}
     </div>
   )
 }

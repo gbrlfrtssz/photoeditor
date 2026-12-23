@@ -552,6 +552,13 @@ Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0 . Source: https:
 Converted to ONNX by fabio-sim (https://github.com/fabio-sim/Depth-Anything-ONNX, Apache License 2.0).
 Changed here: functions inlined and weights reduced to 8 bits, to make the file smaller.
 
+MI-GAN (paints the background behind near things), Copyright (c) 2024 Picsart AI Research (PAIR), code and weights under the MIT License below.
+Andranik Sargsyan, Shant Navasardyan, Xingqian Xu and Humphrey Shi. https://github.com/Picsart-AI-Research/MI-GAN
+
+MobileSAM (selects objects), Chaoning Zhang et al., Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0 . https://github.com/ChaoningZhang/MobileSAM
+Based on Segment Anything, Copyright (c) Meta Platforms, Inc., Apache License 2.0. https://github.com/facebookresearch/segment-anything
+Both changed here: converted to ONNX, weights stored in 8 bits.
+
 ONNX Runtime Web 1.27.0, Copyright (c) Microsoft Corporation, MIT License. https://github.com/microsoft/onnxruntime
 
 MIT License

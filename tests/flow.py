@@ -31,7 +31,7 @@ with sync_playwright() as p:
   pg.evaluate("a=>{const d=new DataTransfer();d.items.add(new File([new Uint8Array(a)],'image.png',{type:'image/jpeg'}));document.activeElement.dispatchEvent(new ClipboardEvent('paste',{clipboardData:d,bubbles:true,cancelable:true}))}",list(b))
   pg.get_by_text('Reference A',exact=True).wait_for();pg.get_by_text('What changed on your photo').wait_for();pg.wait_for_timeout(1500);print('auto edit',pg.locator('img[alt=After]').get_attribute('src')!=pg.locator('img[alt=Before]').get_attribute('src'))
   pg.get_by_role('button',name='Visual references').click();pg.set_input_files('input[aria-label="Choose reference photos"]',['/tmp/ph/rocket.jpg','/tmp/ph/chelsea.jpg'])
-  pg.get_by_role('button',name='Create 2 editing directions').click();pg.get_by_text('Reference C',exact=True).wait_for();pg.wait_for_timeout(1500);pg.screenshot(path='/tmp/w3.png')
+  pg.get_by_role('button',name='See the edit').nth(2).wait_for();pg.get_by_role('button',name='See the edit').nth(1).click();pg.get_by_text('Reference C',exact=True).wait_for();pg.wait_for_timeout(1500);pg.screenshot(path='/tmp/w3.png')
   pg.get_by_role('button',name='Side by side').click();pg.locator('#about').fill('Ana');pg.get_by_role('button',name='Check').click();pg.get_by_text('Sample Pack').wait_for();pg.locator('[role=tabpanel]').evaluate('e=>e.scrollTop=600');pg.wait_for_timeout(500);pg.screenshot(path='/tmp/w4.png')
   pg.get_by_role('button',name='Before / After').click();pg.get_by_role('tab',name='Adjust').click()
   a=pg.locator('img[alt=After]').get_attribute('src');s=pg.get_by_role('slider',name='Exposure');s.focus();[pg.keyboard.press('ArrowRight') for _ in range(8)];pg.wait_for_timeout(2500);assert pg.locator('img[alt=After]').get_attribute('src')!=a

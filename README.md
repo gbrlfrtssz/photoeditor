@@ -6,14 +6,28 @@ Two pages that run as Claude artifacts. Everything happens in the browser; photo
 
 React, TypeScript and Vite.
 
-- Photo: RAF developing (LibRaw), film recipes, reference looks, masks, scopes, JPG and PNG export
-- Motion: one photo becomes a clip of up to 3 seconds, with depth, a walking camera and wind on plants
+- Photo: RAF developing (LibRaw), film recipes, reference looks, scopes, JPG and PNG export
+- Masks: click an object to select it, a brush that selects whole objects, lasso, gradients and ranges; editable outline points; masks stack as layers
+- References: several uploads at once; Unsplash in the browser, plus Flickr, Wikimedia Commons and museums through Openverse in the installed app
+- Motion: one photo becomes a clip of up to 3 seconds, with depth, a painted-in background, a walking camera and wind on plants
 - Video: reels cut to the beat, planned by Claude or copied from a reference video, MP4 export; photos in the reel can move in 3D
 
 ```
 npm install
 npx vite build      # writes dist/, the files of the artifact
 ```
+
+### AI models in the page
+
+They run on the viewer's computer, single-threaded WebAssembly, and load on first use. `src/ai/net.ts` starts them all in one worker.
+
+| Model | Used for | Files |
+| --- | --- | --- |
+| Depth Anything V2 Small | Motion: how far away things are | `public/motion/model1.js`, `model2.js` |
+| MI-GAN | Motion: what is behind near things | `public/ai/fill.js` |
+| MobileSAM | Masks: selecting objects | `public/ai/see.js`, `cut.js` |
+
+`ai-models/convert.py` turns the original PyTorch weights into ONNX and `ai-models/compress_weights.py` stores the weights in 8 bits while the maths stays in full precision. `photo-motion/build/nets-worker.js` is the worker source (bundled with esbuild into `public/ai/worker.js`).
 
 ## Photo motion (`photo-motion/`)
 
@@ -23,6 +37,6 @@ The stand-alone demo that the Motion tab grew out of. Plain JavaScript, no build
 
 - `src/films.ts` comes from abpy/FujifilmCameraProfiles, CC BY-NC-SA 4.0: **non-commercial use only**
 - LibRaw (LGPL-2.1), Mediabunny (MPL-2.0) and others: see `public/LICENSES.txt`
-- Depth Anything V2 Small (Apache-2.0), ONNX Runtime Web (MIT): see `public/LICENSES.txt`
+- Depth Anything V2 Small and MobileSAM (Apache-2.0), MI-GAN and ONNX Runtime Web (MIT): see `public/LICENSES.txt`
 
 The tests in `tests/` expect sample photos and clips that are not in this repository.

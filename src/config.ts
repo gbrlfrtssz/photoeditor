@@ -44,11 +44,14 @@ export function spline(pts: Point[]) {
   }
 }
 
+/** How many reference photos fit at a time. */
+export const MAX_REFS = 12
 export const MASK_TYPES: [MaskType, string, string][] = [
-  ['brush', 'Brush', 'Paint over the area you want to change.'], ['linear', 'Linear gradient', 'Drag on the photo. Good for skies and foregrounds.'],
+  ['object', 'Object', 'Click a thing in the photo and only that thing is selected.'], ['brush', 'Brush', 'Paint over the area you want to change.'],
+  ['shape', 'Lasso', 'Draw around the area by hand, then move its points.'], ['linear', 'Linear gradient', 'Drag on the photo. Good for skies and foregrounds.'],
   ['radial', 'Radial gradient', 'Drag on the photo to place an oval around a subject.'], ['brightness', 'Brightness range', 'Selects by how light or dark the photo is.'], ['colour', 'Colour range', 'Click a colour on the photo to select it.']]
 export const newMask = (type: MaskType, n: number): Mask => ({
   id: crypto.randomUUID(), name: `${MASK_TYPES.find((t) => t[0] === type)![1]} ${n}`, type, on: true, invert: false, adjust: {}, a: type === 'radial' ? [0.5, 0.5] : [0.5, 0], b: type === 'radial' ? [0.22, 0.28] : [0.5, 0.5],
-  feather: 50, range: type === 'brightness' ? [60, 100] : [0, 100], hue: 0, width: 30, picked: false, strokes: [] })
+  feather: type === 'object' || type === 'shape' ? 4 : 50, grow: 0, amount: 100, cover: true, angle: 0, range: type === 'brightness' ? [60, 100] : [0, 100], hue: 0, width: 30, picked: false, strokes: [] })
 const m = (key: MaskKey, label: string, track?: string) => ({ key, label, min: key === 'exposure' ? -4 : -100, max: key === 'exposure' ? 4 : 100, step: key === 'exposure' ? 0.05 : 1, track })
 export const MASK_CONTROLS = [m('exposure', 'Exposure'), m('contrast', 'Contrast'), m('highlights', 'Highlights'), m('shadows', 'Shadows'), m('temperature', 'Temperature', COLOUR[0].track), m('tint', 'Tint', COLOUR[1].track), m('saturation', 'Saturation'), m('clarity', 'Clarity'), m('dehaze', 'Dehaze')]

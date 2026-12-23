@@ -6,12 +6,15 @@ export interface Wheel { hue: number; saturation: number; luminance: number }
 export type NumericKey = 'exposure' | 'contrast' | 'highlights' | 'shadows' | 'whites' | 'blacks' | 'temperature' | 'tint' | 'saturation' | 'vibrance'
   | 'clarity' | 'texture' | 'dehaze' | 'sharpness' | 'noise_reduction' | 'vignette' | 'grain' | 'grain_size'
 export type MaskKey = 'exposure' | 'contrast' | 'highlights' | 'shadows' | 'temperature' | 'tint' | 'saturation' | 'clarity' | 'dehaze'
-export type MaskType = 'brush' | 'linear' | 'radial' | 'brightness' | 'colour'
-/** Points are 0..1 of the frame; size is a fraction of the long edge. */
-export interface Stroke { size: number; feather: number; erase: boolean; points: Point[] }
+export type MaskType = 'object' | 'brush' | 'shape' | 'linear' | 'radial' | 'brightness' | 'colour'
+/** Points are 0..1 of the frame; size is a fraction of the long edge. A stroke with an `area` fills those outlines instead of
+ *  following its points. `levels` are the other sizes the same click could mean, from a part to the whole thing. */
+export interface Stroke { size: number; feather: number; erase: boolean; points: Point[]; area?: Point[][]; levels?: Point[][][]; level?: number }
 export interface Mask {
   id: string; name: string; type: MaskType; on: boolean; invert: boolean; adjust: Partial<Record<MaskKey, number>>
   a: Point; b: Point; feather: number; range: Point; hue: number; width: number; picked: boolean; strokes: Stroke[]
+  /** Oval turn in degrees; outlines pushed out or in; how much of the edit shows, 0..100; replaces the layers below in its area. */
+  angle?: number; grow?: number; amount?: number; cover?: boolean
 }
 export type Config = Record<NumericKey, number> & {
   version: 1

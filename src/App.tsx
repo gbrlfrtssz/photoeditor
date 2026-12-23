@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type PointerEvent } from 'react'
 import Adjust from './Adjust'
 import { Icon, IconButton, Pencil, Segments, Shortcuts } from './chrome'
-import { neutral, same } from './config'
+import { MAX_REFS, neutral, same } from './config'
 import { Strip, recipeLooks, type Look } from './Looks'
 import { AnalysisPanel, ReferencePanel } from './Panels'
 import Recipes, { RecipePanel } from './Recipes'
@@ -54,7 +54,7 @@ export default function App() {
   const [over, setOver] = useState(false)
   const [maskId, setMaskId] = useState<string | null>(null)
   const [showMask, setShowMask] = useState(true)
-  const [brush, setBrush] = useState<Brush>({ on: false, size: 0.06, feather: 60, erase: false })
+  const [brush, setBrush] = useState<Brush>({ on: false, size: 0.06, feather: 60, erase: false, snap: false, edit: false, take: false })
   const [space, setSpace] = useState<'photo' | 'motion' | 'video'>('photo'), [visited, setVisited] = useState(false), [moved, setMoved] = useState(false), [job, setJob] = useState<Job | null>(null), [incoming, setIncoming] = useState<Incoming | null>(null)
   const [left, setLeft] = useState(true), [right, setRight] = useState(true), [focus, setFocus] = useState(false), [scope, setScope] = useState(() => innerWidth >= 640)
   const [dock, setDock] = useState<number | null>(null), [dragging, setDragging] = useState(false)
@@ -123,11 +123,12 @@ export default function App() {
   }
   async function addRefs(files: File[]) {
     if (!photo) return
-    const good = files.filter((f) => TYPES.includes(f.type)).slice(0, Math.max(0, 6 - refs.length)), at = photo.id
+    const good = files.filter((f) => TYPES.includes(f.type)).slice(0, Math.max(0, MAX_REFS - refs.length)), at = photo.id
     setMain('references')
-    if (!good.length) return setErrors((e) => ({ ...e, refs: refs.length >= 6 ? 'You can keep six references at a time. Remove one first.' : 'That was not a picture this page can open. Copy the image itself (not its link), or save it and drop the file here.' }))
+    if (!good.length) return setErrors((e) => ({ ...e, refs: refs.length >= MAX_REFS ? `You can keep ${MAX_REFS} references at a time. Remove one first.` : 'That was not a picture this page can open. Copy the image itself (not its link), or save it and drop the file here.' }))
     setErrors((e) => ({ ...e, refs: '' }))
     const added: Reference[] = []
+    let errored = false
     for (const f of good) {
       try {
         const id = crypto.randomUUID(), r = await run<{ width: number; height: number; measured: Measured; blob: Blob }>('reference', { file: f, id })
@@ -136,9 +137,10 @@ export default function App() {
         added.push(ref)
         setRefs((x) => [...x, ref])
         setRefId(id); setTab('reference')
-      } catch (e) { setErrors((x) => ({ ...x, refs: (e as Error).message })) }
+      } catch (e) { errored = true; setErrors((x) => ({ ...x, refs: (e as Error).message })) }
     }
-    if (added.length === 1 && !creating) create(added) // one photo: start editing straight away
+    if (files.length > good.length && !errored) setErrors((e) => ({ ...e, refs: `Only ${good.length} of ${files.length} photos were added. Up to ${MAX_REFS} JPG, PNG or WebP photos fit at a time.` }))
+    if (added.length && !creating) create(added) // editing starts straight away; with several, the page stays here
   }
   function dropRef(id: string) {
     run('forget', { id })
@@ -161,7 +163,7 @@ export default function App() {
       }, (d) => {
         setDirections((x) => [...x.filter((y) => y.reference_id !== r.id), d])
         setEdits((x) => ({ ...x, [r.id]: { ...d.config, masks: x[r.id]?.masks ?? x[active]?.masks ?? [] } }))
-        if (first) { setActive(r.id); setRefId(r.id); if (!keepPicking.current) setMain('photo'); first = false }
+        if (first) { setActive(r.id); setRefId(r.id); if (!keepPicking.current && list.length === 1) setMain('photo'); first = false }
       })
       if (current.current !== photo.id) return
     }
@@ -294,7 +296,7 @@ export default function App() {
 
   const nav = (on: boolean) => `flex w-full items-center justify-between gap-2 rounded-[5px] px-3 py-2 text-left transition-colors max-lg:justify-center max-lg:rounded-none max-lg:border-b-2 max-lg:px-1 max-lg:text-[13px] max-lg:[font-stretch:84%] ${on ? 'bg-raised text-powder max-lg:border-powder max-lg:bg-transparent' : 'hover:bg-raised/60 max-lg:border-transparent'}`
   const replace = <><button className="link" disabled={uploading} onClick={() => input.current?.click()}>{uploading ? 'Opening…' : 'Replace'}</button><button className="link" onClick={removePhoto}>Remove</button></>
-  const layer = tab === 'masks' && view === 'edited' && mask && !peek ? <MaskLayer key={mask.id} mask={mask} ratio={photo.width / photo.height} show={showMask} brush={brush} onChange={setMask} onDraw={() => setShowMask(true)} /> : undefined
+  const layer = tab === 'masks' && view === 'edited' && mask && !peek ? <MaskLayer key={mask.id} mask={mask} ratio={photo.width / photo.height} show={showMask} brush={brush} photo={{ key: photo.url, blob: async () => photo.blob }} onChange={setMask} onDraw={() => setShowMask(true)} /> : undefined
   const tabs: [Tab, string][] = [['analysis', 'Analysis'], ['reference', recipe ? 'Recipe' : 'Reference'], ['adjust', 'Adjust'], ['masks', 'Masks']]
   const gallery = main !== 'photo', atStart = recipe ? same({ ...cfg, masks: [] }, recipeConfig(recipe, photo.film, grain)) : !!proposal && same({ ...cfg, masks: [] }, proposal.config)
   return (
@@ -346,7 +348,7 @@ export default function App() {
         <main className="flex min-h-0 min-w-0 flex-1 flex-col">
           {main === 'recipes' ? <Recipes key={photo.id} photo={photo.url} film={photo.film} active={active} onPick={applyRecipe} onShow={() => setMain('photo')} /> : main === 'references' ? (
             <References keep={keepPicking} onShow={(id) => { open(id); setTab('reference') }} refs={refs} done={directions.map((d) => d.reference_id)} queries={analysis?.search_queries ?? []} thinking={!!busy.analysis} error={errors.refs ?? ''} working={creating} selected={refId}
-              onAdd={addRefs} onOpen={(id) => { setRefId(id); if (recipe) setActive(NONE); setTab('reference') }} onRemove={dropRef} onCreate={() => create(refs.filter((r) => !directions.some((d) => d.reference_id === r.id)).slice(0, 3))} />
+              onAdd={addRefs} onOpen={(id) => { setRefId(id); if (recipe) setActive(NONE); setTab('reference') }} onRemove={dropRef} onCreate={() => create(refs.filter((r) => !directions.some((d) => d.reference_id === r.id)))} />
           ) : <>
             <div className="flex h-10 shrink-0 items-center justify-between gap-1 bg-panel px-2">
               <Segments label="View" value={view} options={VIEWS} onChange={setView} />
