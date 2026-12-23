@@ -21,7 +21,7 @@ const WHY: Record<string, string> = {
   invalid_json: 'Claude gave an incomplete answer. Try again.', empty_completion: 'Claude gave an empty answer. Try again.',
 }
 export async function ask(prompt: string, options: object) {
-  const sample = await sampleReady
+  const sample = await (import.meta.env.MODE === 'public' ? Promise.race([sampleReady, new Promise<null>((y) => setTimeout(() => y(null), 1500))]) : sampleReady)
   if (!sample) throw new Error('Claude is not available in this view. Open the page on claude.ai while signed in.')
   try { return (await sample.json(prompt, options)) as Record<string, unknown> } catch (e) {
     const code = (e as { code?: string }).code ?? ''

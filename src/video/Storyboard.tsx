@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { IconButton } from '../chrome'
+import { hasAI } from '../open'
 import { Busy, Notice } from '../ui'
 import type { PlanWords } from './director'
 import { draw, loadFonts } from './draw'
@@ -56,7 +57,7 @@ export default function Storyboard({ rows, media, said, why, busy, error, onRows
           })}
         </ol>
       </div>
-      <div className="foot flex-wrap">{busy ? <div className="min-w-60 flex-1"><Busy>{busy}</Busy></div> : error ? <div className="flex-1"><Notice bad>{error}</Notice></div> : <span className="num flex-1">{rows.length} scenes, about {Math.round(t)} seconds</span>}<button className="quiet" disabled={!!busy} onClick={onAgain}>Plan it again</button><button className="btn-main" disabled={!!busy} onClick={onMake}>Make the reel</button></div>
+      <div className="foot flex-wrap">{busy ? <div className="min-w-60 flex-1"><Busy>{busy}</Busy></div> : error ? <div className="flex-1"><Notice bad>{error}</Notice></div> : <span className="num flex-1">{rows.length} scenes, about {Math.round(t)} seconds</span>}{hasAI() && <button className="quiet" disabled={!!busy} onClick={onAgain}>Plan it again</button>}<button className="btn-main" disabled={!!busy} onClick={onMake}>Make the reel</button></div>
     </section>
   )
 }

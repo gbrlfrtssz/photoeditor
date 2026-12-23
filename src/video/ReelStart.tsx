@@ -1,6 +1,7 @@
 import { useRef, useState, type ReactNode } from 'react'
 import { Art, REEL_STEPS } from '../art'
 import { Segments } from '../chrome'
+import { useAI } from '../open'
 import { Mark } from '../pencil'
 import { Busy, Notice } from '../ui'
 import type { Media } from './model'
@@ -30,7 +31,7 @@ export function StyleVideos({ refs, links, sheet, sheets, busy, onFiles, onRemov
 export interface Wishes { idea: string; seconds: string; talk: boolean; lang: string }
 /** The first screen of the reel: what goes in, what it should look like, and go. */
 export default function ReelStart({ spaces, over, media, styles, wishes, onWishes, busy, error, stop, roll, onFiles, onDrop, onCreate, onQuick }: { spaces: ReactNode; over: boolean; media: Media[]; styles: ReactNode; wishes: Wishes; onWishes: (w: Partial<Wishes>) => void; busy: string; error: string; stop?: ReactNode; roll: number; onFiles: (f: File[]) => void; onDrop: (m: Media) => void; onCreate: () => void; onQuick: () => void }) {
-  const [at, setAt] = useState(0), clips = media.some((m) => m.kind === 'clip'), ready = media.length > 0 || roll > 0
+  const ai = useAI(), [at, setAt] = useState(0), clips = media.some((m) => m.kind === 'clip'), ready = media.length > 0 || roll > 0
   const col = (i: number, title: string, body: ReactNode) => <li key={i} className={`${i === at ? 'on' : ''} !block`} onPointerEnter={() => setAt(i)}><span className="relative block"><Art draw={REEL_STEPS[i][1]} />{i === at && <Mark />}</span><h2 className="mt-3 mb-2 text-[21px] font-medium">{i + 1}. {title}</h2>{body}</li>
   return (
     <section className={`blue ${over ? 'over' : ''}`} aria-label="Make a reel">
@@ -44,8 +45,8 @@ export default function ReelStart({ spaces, over, media, styles, wishes, onWishe
           {clips && <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2"><label className="flex items-center gap-2"><input type="checkbox" checked={wishes.talk} onChange={(e) => onWishes({ talk: e.target.checked })} />Someone talks: write captions</label>{wishes.talk && <select className="field !w-auto" aria-label="Language spoken" value={wishes.lang} onChange={(e) => onWishes({ lang: e.target.value })}>{LANGS.map(([v, n]) => <option key={v} value={v}>{n}</option>)}</select>}</div>}
         </>)}
         {col(1, 'Reels you like, 1 to 5', styles)}
-        {col(2, 'What it is about', <>
-          <textarea rows={3} className="field resize-y" aria-label="What the reel is about" placeholder="Two weeks in Japan, calm at first, then the lights of Tokyo" value={wishes.idea} onChange={(e) => onWishes({ idea: e.target.value })} />
+        {col(2, ai ? 'What it is about' : 'How long it is', <>
+          {ai && <textarea rows={3} className="field resize-y" aria-label="What the reel is about" placeholder="Two weeks in Japan, calm at first, then the lights of Tokyo" value={wishes.idea} onChange={(e) => onWishes({ idea: e.target.value })} />}
           <Segments label="Length" value={wishes.seconds} options={[['0', 'Auto'], ['10', '10 s'], ['15', '15 s'], ['20', '20 s'], ['30', '30 s']]} onChange={(seconds) => onWishes({ seconds })} className="mt-2" />
           {busy ? <div className="mt-3"><Busy>{busy}</Busy>{stop}</div> : <div className="mt-3 flex flex-wrap items-center gap-2"><button className="btn-main !px-6 !py-3" disabled={!ready} onClick={onCreate}>Make the storyboard</button><button className="quiet" disabled={!ready} onClick={onQuick}>Quick cut</button></div>}
           {!busy && error && <div className="mt-3"><Notice bad>{error}</Notice></div>}

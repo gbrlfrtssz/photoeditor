@@ -3,10 +3,10 @@ import { Slider } from '../Adjust'
 import { Head, IconButton, Segments, Side, Tabs } from '../chrome'
 import { narrow, nudge } from '../pencil'
 import type { Shot as RollShot } from '../Roll'
-import { downloadsReady } from '../claude'
+import { save as keep, useAI, hasAI } from '../open'
 import { RECIPES, SIMS } from '../recipeData'
 import { Busy, Notice, Section } from '../ui'
-import { apply, change, direct, follow, layWords, mend, review, sentences, toBeats, TOPICS, UNSEEN, type Plan, type Scene, type Tips, type Topic } from './director'
+import { apply, change, direct, planAlone, follow, layWords, mend, review, sentences, toBeats, TOPICS, UNSEEN, type Plan, type Scene, type Tips, type Topic } from './director'
 import { draw, loadFonts } from './draw'
 import { dress, openMedia, REFERENCE, release } from './media'
 import { recorder, record, type Recorder } from './recorder'
@@ -18,7 +18,7 @@ import { KITS, makeTrack, readMusic, respace } from './music'
 import ReelStart, { LANGS, StyleVideos } from './ReelStart'
 import { isHeard, loadSound, play, tighten, type Loaded } from './sound'
 import Storyboard, { type Row } from './Storyboard'
-import { asBlob, keepSheets, makeSheet, MOST, savedSheets, type StyleSheet } from './style'
+import { asBlob, keepSheets, makeSheet, measuredSheet, MOST, savedSheets, type StyleSheet } from './style'
 import { bake, hasPlants, open3d, plants, START, type Incoming, type Job } from '../motion/session'
 import { makeVideo } from './render'
 import Timeline, { type Sel } from './Timeline'
@@ -51,6 +51,7 @@ export default function VideoEditor({ spaces, keysButton, shots, fileOf, shown, 
   const [topic, setTopic] = useState<Topic>('technique'), [notes, setNotes] = useState(readNotes), [seconds, setSeconds] = useState('0')
   const [refs, setRefs] = useState<RefVideo[]>([]), [links, setLinks] = useState<string[]>([]), [sheet, setSheet] = useState<StyleSheet | null>(null), [sheets, setSheets] = useState(savedSheets), [exact, setExact] = useState(false), [soundFrom, setSoundFrom] = useState(''), [useColours, setUseColours] = useState(false)
   const [talk, setTalk] = useState(false), [lang, setLang] = useState(''), [board, setBoard] = useState<Row[] | null>(null), [wish, setWish] = useState(''), [reply, setReply] = useState('')
+  const ai = useAI()
   const ref = exact && refs.length === 1 ? refs[0] : null
   const [tips, setTips] = useState<Tips | null>(null)
   const [busy, setBusy] = useState(''), [error, setError] = useState(''), [plan, setPlan] = useState<Plan | null>(null), [over, setOver] = useState(false), [exporting, setExporting] = useState(false)
@@ -196,7 +197,7 @@ export default function VideoEditor({ spaces, keysButton, shots, fileOf, shown, 
   const hearOne = async (m: Media, quiet = false) => {
     let words: Said[]
     try { words = (await listen(m, lang, (t) => setBusy(`${m.name}: ${t}`))).words } catch (e) { if (quiet && /^No sound/.test((e as Error).message)) words = []; else throw e }
-    if (words.length) try {
+    if (words.length && hasAI()) try {
       setBusy('Claude is checking the captions…')
       const parts = sentences(words), good = await mend(words, [notes.idea, notes.technique].join(' '))
       if (good) words = parts.flatMap((p, i) => (good[i] ? retime(p, good[i]) : p))
@@ -207,16 +208,16 @@ export default function VideoEditor({ spaces, keysButton, shots, fileOf, shown, 
   /** What the style videos have in common. It is worked out once and kept for the next reels. */
   const styled = async (): Promise<StyleSheet | null> => {
     if (sheet || !refs.length) return sheet
-    setBusy(refs.length === 1 ? 'Claude is studying the style of your video…' : `Claude is studying the style of your ${refs.length} videos…`)
-    const s = await makeSheet(refs)
+    if (hasAI()) setBusy(refs.length === 1 ? 'Claude is studying the style of your video…' : `Claude is studying the style of your ${refs.length} videos…`)
+    const s = hasAI() ? await makeSheet(refs) : await measuredSheet(refs)
     setSheet(s); setSheets((l) => { const n = [s, ...l].slice(0, 12); keepSheets(n); return n })
     return s
   }
   const create = (feedback = '') => work('Looking at your pictures…', async () => {
     if (talk) await hearAll()
     const style = await styled(), own = live.current.music && !live.current.music.built ? live.current.music : null, track = sounding() ?? own, secs = Number(seconds), copy = ref && { video: ref, shots: pattern(ref, secs || Math.min(ref.secs, 60)) }
-    setBusy('Claude is planning the reel. This can take a minute…')
-    const p = await direct(live.current.media.filter((m) => !m.still), { technique: notes.technique, idea: notes.idea, feedback }, secs, track, copy, style, live.current.reel.said)
+    if (hasAI()) setBusy('Claude is planning the reel. This can take a minute…')
+    const p = !hasAI() ? planAlone(live.current.media.filter((m) => !m.still), secs, copy, style, live.current.reel.said, track) : await direct(live.current.media.filter((m) => !m.still), { technique: notes.technique, idea: notes.idea, feedback }, secs, track, copy, style, live.current.reel.said)
     setPlan(p); setTips(null)
     setBoard(p.shots.map((shot, i) => ({ shot, secs: p.secs[i], note: p.notes[i] ?? '', words: p.words.find((w) => w.shot === i) ?? null })))
   })
@@ -387,7 +388,7 @@ export default function VideoEditor({ spaces, keysButton, shots, fileOf, shown, 
         {some && !board && <div className="alerts">{wait || (error && <div><Notice bad>{error}</Notice></div>)}</div>}
       </div>
       <section className="dock" aria-label="Timeline and tools">
-        {some && <form className="mx-auto mb-2 flex max-w-3xl items-center gap-2" onSubmit={(e) => { e.preventDefault(); askFor() }}><input className="field !rounded-full !px-5" aria-label="Ask for a change" placeholder="Ask for a change, such as make the title bigger" value={wish} disabled={!!busy} onChange={(e) => setWish(e.target.value)} /><button className="btn shrink-0" disabled={!!busy || !wish.trim()}>Change it</button></form>}
+        {some && ai && <form className="mx-auto mb-2 flex max-w-3xl items-center gap-2" onSubmit={(e) => { e.preventDefault(); askFor() }}><input className="field !rounded-full !px-5" aria-label="Ask for a change" placeholder="Ask for a change, such as make the title bigger" value={wish} disabled={!!busy} onChange={(e) => setWish(e.target.value)} /><button className="btn shrink-0" disabled={!!busy || !wish.trim()}>Change it</button></form>}
         {some && reply && <p role="status" className="mx-auto mb-1 max-w-3xl truncate px-5 text-dim" title={reply}>{reply}</p>}
         {some ? <div className="panel"><Timeline reel={reel} media={byId} music={music} g={g} sel={sel} playhead={(el) => { head.current = el; if (el) el.style.transform = `translateX(${g.beat(time.current) * Number(el.dataset.px)}px)` }} onSel={choose} onSeek={(b) => seek(g.time(b))} onReel={edit} onMusic={() => { setTab('music'); setSide(true) }} /></div> : <div className="panel" />}
         <Tabs label="Reel" tabs={tabs} now={tab} onGo={(t) => { setSide(!(side && tab === t && narrow())); setTab(t) }}
@@ -415,7 +416,13 @@ export default function VideoEditor({ spaces, keysButton, shots, fileOf, shown, 
                 {refs.some((x) => x.music) && <label className="mt-2 grid grid-cols-[6.2rem_1fr] items-center gap-2"><span className="text-dim">Its music</span><select className="field" value={soundFrom} onChange={(e) => setSoundFrom(e.target.value)}><option value="">Do not use</option>{refs.map((x, i) => x.music && <option key={x.strip} value={x.strip}>Sound of video {i + 1}, {Math.round(x.music.bpm)} BPM</option>)}</select></label>}
                 {(refs.length > 0 || sheet) && <label className="mt-2 flex items-center gap-2"><input type="checkbox" className="accent-powder" checked={useColours} onChange={(e) => setUseColours(e.target.checked)} />Match {refs.length > 1 ? 'the colours of the first' : 'its colours'} on my photos</label>}
               </Section>
-              <Section title="Tell Claude what you want">
+              {!ai ? <Section title="Make another cut">
+                <Segments label="Length" value={seconds} options={[['0', 'Auto'], ['10', '10 s'], ['15', '15 s'], ['20', '20 s'], ['30', '30 s']]} onChange={setSeconds} />
+                <label className="mt-2 flex items-center gap-2"><input type="checkbox" className="accent-powder" checked={move3d} onChange={(e) => setMove3d(e.target.checked)} />Make the photos move in 3D</label>
+                <button className="btn-main mt-3 w-full py-2" disabled={!media.length || !!busy} onClick={() => create()}>Make a new storyboard</button>
+                <button className="btn mt-2 w-full" disabled={!media.length || !!busy} onClick={quick}>Quick cut</button>
+                <p className="mt-2 text-dim">The new reel replaces the one you have, and Undo brings it back.</p>
+              </Section> : <Section title="Tell Claude what you want">
                 <Segments label="Instructions" value={topic} options={TOPICS.map(([t, n]) => [t, t !== 'tip' && notes[t].trim() ? `${n} ✓` : n])} onChange={setTopic} />
                 <label htmlFor={`reel-${topic}`} className="mt-2 block font-semibold">{HINTS[topic][0]}</label>
                 <p className="text-dim">{HINTS[topic][1]}</p>
@@ -431,8 +438,8 @@ export default function VideoEditor({ spaces, keysButton, shots, fileOf, shown, 
                   <button className="btn mt-2 w-full" disabled={!media.length || !!busy} onClick={quick}>{ref ? 'Copy only its cuts, without AI' : 'Quick cut, without AI'}</button>
                   <p className="mt-2 text-dim">{media.length ? 'Claude follows both Technique and Idea. You see the storyboard first. The new reel replaces the one you have, and Undo brings it back.' : 'Add photos first.'}</p>
                 </>}
-              </Section>
-              {plan && <PlanView plan={plan} busy={!!busy} onClip={(s, f) => { add(f, { ai: true, before: s.before }); setPlan((p) => p && { ...p, scenes: p.scenes.filter((x) => x !== s) }) }} />}
+              </Section>}
+              {ai && plan && <PlanView plan={plan} busy={!!busy} onClip={(s, f) => { add(f, { ai: true, before: s.before }); setPlan((p) => p && { ...p, scenes: p.scenes.filter((x) => x !== s) }) }} />}
             </>}
             {tab === 'look' && <>
               <Section title="Look">
@@ -491,7 +498,7 @@ export default function VideoEditor({ spaces, keysButton, shots, fileOf, shown, 
                   {!clips.length ? <p className="text-dim">Captions are written from what people say. Add a clip with someone talking.</p> : <>
                     <Pick label="Language" value={lang} options={LANGS} onChange={setLang} />
                     <ul className="mt-3 space-y-2">{clips.map((m) => <li key={m.id} className="flex items-center justify-between gap-3"><span className="min-w-0 truncate" title={m.name}>{m.name}</span><button className="btn shrink-0" disabled={!!busy} onClick={() => work('Listening…', () => hearOne(m))}>{reel.said[m.id]?.length ? 'Write again' : 'Write captions'}</button></li>)}</ul>
-                    <p className="mt-2 text-dim">The clip is listened to on your device. Then Claude reads the text once to mend words that were misheard. The sound itself is not sent.</p></>}
+                    <p className="mt-2 text-dim">The clip is listened to on your device. {ai ? 'Then Claude reads the text once to mend words that were misheard. The sound itself is not sent.' : 'Nothing is sent anywhere.'}</p></>}
                 </Section>
                 {has.length > 0 && <>
                   <Section title="How they look">
@@ -559,7 +566,7 @@ function Trim({ file, busy, onUse, onCancel }: { file: File; busy: boolean; onUs
 function PlanView({ plan, busy, onClip }: { plan: Plan; busy: boolean; onClip: (s: Scene, f: File[]) => void }) {
   const post = `${plan.caption}${plan.tags.length ? `\n\n${plan.tags.map((t) => '#' + t).join(' ')}` : ''}`
   return <>
-    {plan.why && <Section title="Why Claude cut it this way"><p>{plan.why}</p>{plan.music && <p className="mt-2 text-dim">Music that would suit it: {plan.music}</p>}</Section>}
+    {plan.why && <Section title="Why it is cut this way"><p>{plan.why}</p>{plan.music && <p className="mt-2 text-dim">Music that would suit it: {plan.music}</p>}</Section>}
     {plan.scenes.length > 0 && <Section title="AI scenes you could add">
       <p className="text-dim">This page cannot generate video. Paste a prompt into a video generator, then add the clip here. It goes in the right place by itself.</p>
       {plan.scenes.map((s) => { const text = `${s.prompt} ${UNSEEN} About ${Math.round(s.seconds)} seconds.`; return <div key={s.prompt} className="mt-3 rounded-2xl bg-panel p-4"><p className="select-text">{text}</p><div className="mt-2 flex items-center gap-4"><Copy text={text}>Copy the prompt</Copy>{!busy && <Files label="Add the generated clip" accept="video/*" className="link" onFiles={(f) => f.length && onClip(s, f)}>Add the clip</Files>}</div></div> })}
@@ -581,7 +588,7 @@ function Exporter({ reel, media, music, onClose }: { reel: Reel; media: Media[];
   }, [part, onClose])
   const save = async (b: Blob) => {
     setBad('')
-    try { const d = await downloadsReady; if (!d) throw new Error('This view cannot save files. Open the page on claude.ai in a browser.'); await d.save({ filename: 'reel.mp4', data: b }); setNote('Saved reel.mp4.') }
+    try { setNote((await keep([{ name: 'reel.mp4', data: b }])) === 'saved' ? 'Saved reel.mp4.' : '') }
     catch (e) { const code = (e as { code?: string }).code; if (code !== 'declined') setBad(code ? 'The video could not be saved. Try again.' : (e as Error).message) }
   }
   const go = async () => {

@@ -1,6 +1,7 @@
 import { Busy, Notice, Palette, Section } from './ui'
 import { useState } from 'react'
 import { findPreset } from './claude'
+import { hasAI, PUBLIC } from './open'
 import type { Analysis, Direction, Photo, PresetFind, Reference } from './types'
 
 const FIELDS: [keyof Analysis, string][] = [['main_subject', 'Main subject'], ['environment', 'Environment'], ['category', 'Category'], ['composition', 'Composition'], ['lighting', 'Lighting'], ['colour_palette', 'Colour palette'],
@@ -45,7 +46,7 @@ export function ReferencePanel({ reference: r, direction: d, own, busy, error, o
         <img src={r.url} alt="Reference" className="mb-3 max-h-48 rounded-sm" />
         <div className="space-y-1"><Palette label="Yours" colours={own} /><Palette label="Reference" colours={r.measured.palette} /></div>
       </Section>
-      {busy && <Busy>Claude is reading the reference's edit, then the sliders are worked out for your photo. This can take a minute.</Busy>}
+      {busy && <Busy>{hasAI() ? "Claude is reading the reference's edit, then the sliders are worked out for your photo. This can take a minute." : 'Measuring the reference and working out the sliders for your photo…'}</Busy>}
       {error && <Notice bad onRetry={onRun}>{error}</Notice>}
       {!d && !busy && !error && <button className="btn-main mb-4" onClick={onRun}>Apply this style to my photo</button>}
       {d && !busy && <>
@@ -69,7 +70,7 @@ export function ReferencePanel({ reference: r, direction: d, own, busy, error, o
           {!d.report.differences.length && !x && <p>Tone and colour now measure close to the reference. Subject and light direction stay your own.</p>}
         </Section>
       </>}
-      <PresetSearch key={r.id} />
+      {!PUBLIC && <PresetSearch key={r.id} />}
     </div>
   )
 }

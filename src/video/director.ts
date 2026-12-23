@@ -3,7 +3,7 @@ import { ask, list, num, pick, str, strs } from '../claude'
 import { contactSheet } from './media'
 import { RECIPES, SIMS } from '../recipeData'
 import { CAP_LOOKS } from './captions'
-import { ANIMS, ENTERS, FXS, FITS, grid, MOTIONS, newShot, newWords, PLACES, starts, STYLES, type Anim, type Grid, type Media, type Music, type Place, type Said, type Reel, type Shot, type Style, type Words } from './model'
+import { ANIMS, quickCut, ENTERS, FXS, FITS, grid, MOTIONS, newShot, newWords, PLACES, starts, STYLES, type Anim, type Grid, type Media, type Music, type Place, type Said, type Reel, type Shot, type Style, type Words } from './model'
 import { KITS, respace } from './music'
 import { fxOf } from './sound'
 import { describe, type StyleSheet } from './style'
@@ -174,4 +174,19 @@ export function apply(reel: Reel, steps: Change[], media: Media[], g: Grid): Ree
   if (!list2.length) return reel
   const sum = list2.reduce((n, s) => n + s.beats, 0)
   return { ...r, shots: list2, words: words.flatMap((w) => (w && w.at < sum ? [{ ...w, beats: Math.max(1, Math.min(w.beats, sum - w.at)) }] : [])) }
+}
+
+/** Draws from a list of shares, evenly spread instead of by chance, so the same videos give the same reel. */
+const spread = <T extends string>(share: Record<string, number>, ok: T[], n: number, d: T): T[] => { const l = Object.entries(share).filter(([k]) => ok.includes(k as T)), sum = l.reduce((a, [, v]) => a + v, 0); if (!sum) return Array(n).fill(d); const owed = new Map(l.map(([k]) => [k, 0])); return Array.from({ length: n }, () => { l.forEach(([k, v]) => owed.set(k, owed.get(k)! + v / sum)); const k = [...owed].sort((a, b) => b[1] - a[1])[0][0]; owed.set(k, owed.get(k)! - 1); return k as T }) }
+/** A storyboard without Claude: the files in the order they were added, at the pace of the style videos. A clip with speech is kept whole. */
+export function planAlone(media: Media[], seconds: number, copy: { video: RefVideo; shots: Cut[] } | null, sheet: StyleSheet | null, said: Record<string, Said[]>, music: Music | null): Plan {
+  const kit = sheet?.bpm ? [...KITS].sort((a, b) => Math.abs(a.bpm - sheet.bpm!) - Math.abs(b.bpm - sheet.bpm!))[0] : KITS[0], bpm = music?.bpm ?? kit.bpm, talk = media.filter((m) => said[m.id]?.length), rest = media.filter((m) => !talk.includes(m)), goal = seconds || Math.min(30, Math.max(8, media.length * (sheet?.pace ?? 1.1)))
+  let rows: { shot: Shot; secs: number }[]
+  if (copy) rows = follow(copy.shots, media.map((m) => newShot(m)))
+  else if (sheet && rest.length) {
+    const n = Math.min(40, Math.max(rest.length > goal / sheet.pace ? Math.round(goal / sheet.pace) : 1, Math.round(goal / Math.max(0.4, sheet.pace)))), e = spread(sheet.enters, id(ENTERS), n, 'cut'), m = spread(sheet.motions, id(MOTIONS), n, 'in')
+    rows = Array.from({ length: n }, (_, i) => { const f = rest[i % rest.length], again = Math.floor(i / rest.length); return { secs: Math.max(0.4, sheet.pace), shot: newShot(f, { enter: i ? e[i] : 'cut', motion: f.kind === 'clip' ? 'still' : m[i], zoom: f.kind === 'photo' && again % 2 ? 1.4 : 1, from: f.kind === 'clip' ? Math.min(again * 2, Math.max(0, f.duration - sheet.pace - 0.2)) : 0 }) } })
+  } else rows = quickCut(rest, rest.length ? goal : 0, bpm).map((shot) => ({ shot, secs: (shot.beats * 60) / bpm }))
+  if (!copy) rows.splice(Math.min(1, rows.length), 0, ...talk.map((m) => { const w = said[m.id], from = Math.max(0, w[0].a - 0.15); return { shot: newShot(m, { from }), secs: Math.min(m.duration - from, w[w.length - 1].z - from + 0.3) } }))
+  return { shots: rows.map((r) => r.shot), secs: rows.map((r) => r.secs), words: [], notes: rows.map(() => ''), track: kit.name, from: null, look: null, pulse: null, animate: false, caption: '', tags: [], scenes: [], music: '', why: sheet ? 'Your files in the order you added them, at the pace of the style you chose. Swap pictures, write text and change the order here.' : 'Your files in the order you added them. Swap pictures, write text and change the order here.' }
 }

@@ -5,7 +5,8 @@ import Dial, { Names, type Knob } from '../Dial'
 import { useStrip } from '../Looks'
 import { Mark, nudge } from '../pencil'
 import Roll, { type Shot } from '../Roll'
-import { downloadsReady, sampleReady } from '../claude'
+import { sampleReady } from '../claude'
+import { hasAI, PUBLIC, save as keep } from '../open'
 import { Busy, Notice } from '../ui'
 import { clamp, Stage } from './engine'
 import { bake, cameraAt, fitOf, hasPlants, MOVES, open3d, paint, plants, START, suggest, type Job, type Scene, type Settings } from './session'
@@ -38,7 +39,7 @@ export default function MotionEditor({ spaces, keysButton, shots, current, fileO
       live.current.scene?.photo.close()
       const first = { ...START, wind: hasPlants(m) ? 35 : 0, focus: next.middle, ...o }
       setScene(next); setS(first); setName(title.replace(/\.\w+$/, '')); setShot(forShot); setBusy(''); began.current = performance.now(); touched.current = false
-      if (!(await sampleReady) || id !== turn.current) return
+      if ((PUBLIC && !hasAI()) || !(await sampleReady) || id !== turn.current) return
       setWhy('Claude is looking for the move that suits it…')
       const copy = Float32Array.from(m)
       try {
@@ -108,7 +109,7 @@ export default function MotionEditor({ spaces, keysButton, shots, current, fileO
     setError(''); setTool(''); setPart(0); stop.current = new AbortController()
     try { const f = await bake(scene, s, mask.current, setPart, stop.current.signal); await then(f) } catch (e) { const x = e as { name?: string; code?: string; message: string }; if (x.name !== 'AbortError' && x.code !== 'declined') setError(x.code ? 'The video could not be saved. Try again.' : x.message) } finally { setPart(null); began.current = performance.now() }
   }
-  const save = () => film(async (f) => { const d = await downloadsReady; if (!d) throw new Error('This view cannot save files. Open the page on claude.ai in a browser.'); await d.save({ filename: `${name || 'photo'}-motion.mp4`, data: f }) })
+  const save = () => film(async (f) => { await keep([{ name: `${name || 'photo'}-motion.mp4`, data: f }]) })
   const load = async (id: string) => { const n = ++turn.current; setBusy('Getting your photo…'); setError(''); setMine(id); try { const f = await fileOf(id); if (n !== turn.current) return; const go = open(f, f.name); setMine(id); await go } catch (e) { if (n === turn.current) { setBusy(''); setError((e as Error).message) } } }
   // The photo that is open in Photo is the one people come here to move, so it starts by itself.
   useEffect(() => { if (shown && !job && !scene && !busy && openPhoto && current) load(current) }, [shown])

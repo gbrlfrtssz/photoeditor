@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type RefObject } from 'rea
 import { IconButton, Segments } from './chrome'
 import type { Desktop } from './claude'
 import { MAX_REFS } from './config'
+import { PUBLIC } from './open'
 import { Mark } from './pencil'
 import { bring, gallery, search, searchUnsplash, type Found } from './openverse'
 import { openPictures, readTransfer, type Pickup } from './pickup'
@@ -145,10 +146,12 @@ export default function References({ refs, done, queries, thinking, error, worki
         {queries.length > 0 && <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Searches written from your photo">{queries.map((q) => <button key={q} aria-pressed={q === query} className={`btn ${q === query ? '!bg-powder !text-raven' : ''}`} onClick={() => { setQuery(q); setText(q) }}>{q}</button>)}</div>}
         {query && <>
           <p className="mt-3">Same search on {[['Unsplash', (q: string) => `https://unsplash.com/s/photos/${enc(q)}`] as const, ...SITES].map(([n, f], i) => <span key={n}>{i > 0 && ', '}<a className="link" href={f(query)} target="_blank" rel="noreferrer">{n}</a></span>)}.</p>
-          <p className="mb-3 text-dim">{free?.ready ? 'With one of these in a window beside this one, drag a photo straight in, or click photos below to pick them.' : touch ? 'Open one, save a photo to your phone, then come back and tap Upload photos.' : 'With one of these in a window beside this one, drag a photo straight in. Photos in the panel below cannot be dragged, so copy them.'}</p>
+          <p className="mb-3 text-dim">{free?.ready ? 'With one of these in a window beside this one, drag a photo straight in, or click photos below to pick them.' : touch ? 'Open one, save a photo to your phone, then come back and tap Upload photos.' : `With one of these in a window beside this one, drag a photo straight in.${PUBLIC ? ' Or copy it there and paste it above.' : ' Photos in the panel below cannot be dragged, so copy them.'}`}</p>
+          {!PUBLIC && <>
           {free?.ready && <Segments label="Photo source" value={source} options={[['free', 'Flickr, Wikimedia, museums'], ['unsplash', 'Unsplash']]} onChange={setSource} className="mb-3" />}
           {free?.ready ? <FreePhotos key={source} unsplash={source === 'unsplash'} query={query} room={MAX_REFS - refs.length} api={free.api} onUse={take} /> : <Unsplash query={query} box={results} />}
           {free?.install && <div className="mt-8 max-w-prose"><p className="mb-2 text-dim">Installed as an app, this page shows Unsplash, Flickr, Wikimedia Commons and museum photos here, and one click uses them, with nothing to copy. A browser page is not allowed to load them. The app will ask to run programs; that is for downloading the photos.</p><button className="btn" onClick={() => free.api.install[free.install!]!().then(() => gallery().then(setFree), () => setNote('Claude could not install the app here. Use Install as app in the menu of this artifact.'))}>{free.install === 'open' ? 'Open the app' : 'Install as app'}</button></div>}
+          </>}
         </>}
       </div>
       {todo > 0 ? <div className="foot"><span>{todo === 1 ? 'One new reference' : `${todo} new references`}</span><button className="btn-main" disabled={working} onClick={onCreate}>{working ? 'Creating…' : todo === 1 ? 'Create editing direction' : `Create ${todo} editing directions`}</button></div> : <span />}

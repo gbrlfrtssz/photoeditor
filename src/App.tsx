@@ -5,6 +5,7 @@ import { Head, Icon, IconButton, Shortcuts, Side, Spaces, Tabs, type Space } fro
 import { MAX_REFS, neutral, same } from './config'
 import { CurveBar, MaskBar, Tune, TOOLS, type Tool } from './Dock'
 import { RefStrip, Strip, recipeLooks, type Look } from './Looks'
+import { canSave, hasAI, PUBLIC, save, useAI } from './open'
 import { calm, narrow, nudge, PencilLayer } from './pencil'
 import { AnalysisPanel, ReferencePanel } from './Panels'
 import Recipes, { RecipePanel } from './Recipes'
@@ -13,7 +14,7 @@ import Roll, { finishShot, MAX_SHOTS, shotFrom, type Shot, type Work } from './R
 import { zip } from './zip'
 import RawSwitch, { refilm, useRaw } from './RawSwitch'
 import References from './References'
-import { analyse as askAnalysis, downloadsReady, extras, readStyle, desktopReady } from './claude'
+import { analyse as askAnalysis, extras, readStyle, desktopReady } from './claude'
 import { run } from './engineClient'
 import { isRaf, rafJpeg, readExif, withExif } from './exif'
 import { MaskLayer, MaskPanel, type Brush } from './Masks'
@@ -63,7 +64,7 @@ export default function App() {
   const [space, setSpace] = useState<Space>('photo'), [visited, setVisited] = useState(false), [moved, setMoved] = useState(false), [job, setJob] = useState<Job | null>(null), [incoming, setIncoming] = useState<Incoming | null>(null)
   const [focus, setFocus] = useState(false), [scope, setScope] = useState(false), [home, setHome] = useState(false), [fly, setFly] = useState('')
   const [zoom, setZoom] = useState<Zoom>(FIT), [hand, setHand] = useState(false), [peek, setPeek] = useState(false)
-  const [help, setHelp] = useState(false), [toast, setToast] = useState<{ n: number; text: string } | null>(null)
+  const ai = useAI(), [help, setHelp] = useState(false), [toast, setToast] = useState<{ n: number; text: string } | null>(null)
   // A film swap that comes with RAW or JPEG is not an edit, so the undo steps follow it.
   const remap = useRef<(f: (e: Record<string, Config>) => Record<string, Config>) => void>(() => {})
   const refilmed = useCallback((f: (e: Record<string, Config>) => Record<string, Config>) => { remap.current(f); setEdits(f) }, [])
@@ -101,6 +102,7 @@ export default function App() {
   /** An analysis finishes even if another photo was opened meanwhile; it is then kept with its own photo. */
   const asking = useRef(new Set<string>())
   async function analyse(p: Photo) {
+    if (!hasAI()) return
     setBusy((b) => ({ ...b, analysis: true })); setErrors((e) => ({ ...e, analysis: '' }))
     if (asking.current.has(p.id)) return
     asking.current.add(p.id)
@@ -137,7 +139,7 @@ export default function App() {
       setPhoto(p); setAnalysis(w.analysis); setDirections(w.directions); setRefId(w.refId); setActive(w.active); setEdits(w.edits); setMaskId(w.maskId); setBrush((b) => ({ ...b, on: false, edit: false, take: false }))
       setBusy({}); setErrors({}); setExporting(false); setApplied([])
       if (raf) raw.start(s.file, pic, p, developed, !w.jpeg); else raw.stop()
-      if (!w.analysis) analyse(p)
+      if (!w.analysis && !PUBLIC) analyse(p)
     } catch (e) { setErrors((x) => ({ ...x, upload: `${s.name}: ${(e as Error).message}` })) } finally { busyOpening.current = false; setOpening('') }
   }
   /** Adds photos to the roll and opens the first new one. The others follow while you work. */
@@ -219,7 +221,7 @@ export default function App() {
       if (first) { setRefId(r.id); setTool('References'); setActive((a) => (a.startsWith('r:') ? NONE : a)) }
       await task(`dir-${r.id}`, async () => {
         let reading: Reading | null = null, ai_error = ''
-        try { reading = await readStyle(photo.blob, r.blob, photo.measured, r.measured) } catch (e) { ai_error = (e as Error).message }
+        try { reading = await readStyle(photo.blob, r.blob, photo.measured, r.measured) } catch (e) { ai_error = PUBLIC && !hasAI() ? 'Open this page while signed in to Claude to add that.' : (e as Error).message }
         if (visit.current !== at) throw new Error('left')
         const add = reading && extras(reading)
         const s = await run<{ config: Config; report: Report }>('solve', { id: r.id, transfer: reading?.transfer, extras: add?.set, ignore: reading?.scene_only_colours })
@@ -405,7 +407,7 @@ export default function App() {
               onAdd={(m) => { change({ ...cfg, masks: [...cfg.masks, m] }); setMaskId(m.id); setShowMask(true); setView('edited'); setBrush((b) => ({ ...b, on: false, erase: false, edit: false, take: false })); if (!narrow()) setSide('detail') }} />}
           </div>
           <Tabs label="Tools" tabs={TOOLS.map((t) => [t, t])} now={tool} onGo={showTool}
-            start={<button aria-expanded={side === 'analysis'} onClick={() => setSide(side === 'analysis' ? '' : 'analysis')}>AI analysis</button>}
+            start={!ai ? <span /> : <button aria-expanded={side === 'analysis'} onClick={() => setSide(side === 'analysis' ? '' : 'analysis')}>AI analysis</button>}
             end={<button aria-expanded={side === 'detail'} onClick={() => setSide(side === 'detail' ? '' : 'detail')}>{more}</button>} />
         </section>
         <Side label="Details" on={!!side} onClose={() => setSide('')}>
@@ -452,7 +454,7 @@ function Start({ over, adding, error, spaces, back, fly, onGone, onOpen }: { ove
       <div className="hero">
         <h1>{over ? <>Let go<br />to open</> : busy ? <>Opening<br />your photos</> : <>Drop your<br />photos</>}</h1>
         <div className="act">
-          <p>One or many. Fujifilm RAF, JPG, PNG or WebP. They stay in this browser; a smaller copy of each photo you open goes to Claude for the analysis.</p>
+          <p>One or many. Fujifilm RAF, JPG, PNG or WebP. {PUBLIC ? 'No account needed. Your photos stay in this browser; only if you are signed in to Claude and use an AI tool does a smaller copy go to Claude.' : 'They stay in this browser; a smaller copy of each photo you open goes to Claude for the analysis.'}</p>
           <div className="go">{busy ? <span className="busy-bar w-60" role="status" aria-label="Opening your photos" /> : <><button className="btn-main !px-6 !py-3" onClick={onOpen}>Choose photos</button>{back && <button className="quiet" onClick={back}>Back to your photos</button>}</>}</div>
           {error && <Notice bad>{error}</Notice>}
         </div>
@@ -474,8 +476,7 @@ function ExportBar({ photo, config, label, untouched, shots, marked, current }: 
     stop.current = false
     setState({ busy: 'Exporting, a few seconds…' })
     try {
-      const type = format === 'jpg' ? 'image/jpeg' : 'image/png', downloads = await downloadsReady
-      if (!downloads) throw new Error('Saving files is not available in this view. Open the page on claude.ai in a browser.')
+      const type = format === 'jpg' ? 'image/jpeg' : 'image/png', packed = await canSave()
       const base = (n: string) => slug(n.replace(/\.[^.]+$/, '')) || 'photo'
       if (many && shots.length > 1) {
         const list = current().filter((x) => !marked.length || marked.includes(x.id)), files: { name: string; data: Blob }[] = [], failed: string[] = [], jpeg: string[] = [], used = new Set<string>()
@@ -492,15 +493,15 @@ function ExportBar({ photo, config, label, untouched, shots, marked, current }: 
         }
         if (stop.current) return
         if (!files.length) throw new Error('None of these photos could be exported. Try again with fewer photos.')
-        setState({ busy: 'Putting them in one ZIP…' })
-        await downloads.save({ filename: `photos_${files.length}.zip`, data: await zip(files) })
+        setState({ busy: packed ? 'Putting them in one ZIP…' : 'Almost there…' })
+        await save(packed ? [{ name: `photos_${files.length}.zip`, data: await zip(files) }] : files)
         const lost = [failed.length ? `These could not be exported: ${failed.join(', ')}.` : '', jpeg.length ? `The RAW could not be developed for ${jpeg.join(', ')}, so the camera JPEG was used.` : ''].filter(Boolean).join(' ')
-        return setState(lost ? { error: `Saved ${files.length} photos. ${lost}` } : { done: `Saved ${files.length} photos in photos_${files.length}.zip.` })
+        return setState(lost ? { error: `Saved ${files.length} photos. ${lost}` } : { done: packed ? `Saved ${files.length} photos in photos_${files.length}.zip.` : '' })
       }
       const blob = await run<Blob>('export', { config, type, quality: quality / 100 })
       const filename = `${base(photo.name)}_${slug(label).toLowerCase().slice(0, 40) || 'edited'}.${format}`
-      await downloads.save({ filename, data: format === 'jpg' ? withExif(blob, photo.segment) : blob })
-      setState({ done: `Saved ${filename}.` })
+      const how = await save([{ name: filename, data: format === 'jpg' ? withExif(blob, photo.segment) : blob }])
+      setState({ done: how === 'saved' ? `Saved ${filename}.` : '' })
     } catch (e) {
       const code = (e as { code?: string }).code
       setState(code === 'declined' ? {} : { error: code ? 'The file could not be saved. Try again, or open this page in a browser.' : (e as Error).message })
