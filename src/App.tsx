@@ -6,7 +6,9 @@ import { Strip, recipeLooks, type Look } from './Looks'
 import { AnalysisPanel, ReferencePanel } from './Panels'
 import Recipes, { RecipePanel } from './Recipes'
 import { filmName, GRAIN, recipeConfig, RECIPES, SIMS, type Recipe } from './recipeData'
-import RawSwitch, { useRaw } from './RawSwitch'
+import Roll, { finishShot, MAX_SHOTS, shotFrom, type Shot, type Work } from './Roll'
+import { zip } from './zip'
+import RawSwitch, { refilm, useRaw } from './RawSwitch'
 import References from './References'
 import { analyse as askAnalysis, downloadsReady, extras, readStyle, desktopReady } from './claude'
 import { run } from './engineClient'
@@ -38,7 +40,9 @@ desktopReady.then((d) => {
 
 export default function App() {
   const [photo, setPhoto] = useState<Photo | null>(null)
-  const [uploading, setUploading] = useState(false)
+  const [shots, showShots] = useState<Shot[]>([]), roll = useRef<Shot[]>([]), setShots = (f: (s: Shot[]) => Shot[]) => { roll.current = f(roll.current); showShots(roll.current) }
+  const [adding, setAdding] = useState<{ done: number; of: number } | null>(null), [opening, setOpening] = useState(''), [marked, setMarked] = useState<string[]>([]), [applied, setApplied] = useState<{ id: string; work: Work }[]>([])
+  const uploading = !!adding && !photo
   const [analysis, setAnalysis] = useState<Analysis | null>(null)
   const [refs, setRefs] = useState<Reference[]>([])
   const [directions, setDirections] = useState<Direction[]>([])
@@ -67,6 +71,7 @@ export default function App() {
   const raw = useRaw(setPhoto, refilmed)
   const input = useRef<HTMLInputElement>(null)
   const current = useRef<string | null>(null)
+  const visit = useRef(0) // goes up each time a photo opens, so work started before that can be told apart
   const keepPicking = useRef(false)
 
   const config = edits[active] ?? neutral()
@@ -78,53 +83,111 @@ export default function App() {
   const recipe = [...RECIPES, ...SIMS].find((r) => 'r:' + r.name === active) ?? null
   const { edited, original, error: renderError } = useEdited(photo, cfg, untouched)
 
-  /** Runs a task with busy and error state. Results for a photo that was since replaced are dropped. */
-  const task = useCallback(async <T,>(key: string, id: string, work: () => Promise<T>, done: (v: T) => void) => {
+  /** Runs a task with busy and error state. Results for a photo that was since left are dropped. */
+  const task = useCallback(async <T,>(key: string, work: () => Promise<T>, done: (v: T) => void) => {
+    const at = visit.current
     setBusy((b) => ({ ...b, [key]: true }))
     setErrors((e) => ({ ...e, [key]: '' }))
     try {
       const v = await work()
-      if (current.current === id) done(v)
+      if (visit.current === at) done(v)
     } catch (e) {
-      if (current.current === id) setErrors((x) => ({ ...x, [key]: (e as Error).message }))
+      if (visit.current === at) setErrors((x) => ({ ...x, [key]: (e as Error).message }))
     } finally {
-      if (current.current === id) setBusy((b) => ({ ...b, [key]: false }))
+      if (visit.current === at) setBusy((b) => ({ ...b, [key]: false }))
     }
   }, [])
 
-  const clearWork = () => { refs.forEach((r) => URL.revokeObjectURL(r.url)); setAnalysis(null); setRefs([]); setDirections([]); setRefId(null); setActive(NONE); setEdits({}); setMain('photo'); setTab('analysis'); setBusy({}); setErrors({}); setExporting(false); setMaskId(null) }
-  const analyse = (p: Photo) => task('analysis', p.id, () => askAnalysis(p.blob, p.measured), setAnalysis)
-
-  async function load(file?: File | null) {
-    if (!file || uploading) return
-    const raf = isRaf(file)
-    if (!raf && !TYPES.includes(file.type)) return setErrors((e) => ({ ...e, upload: 'Use a RAF, JPG, PNG or WebP file.' }))
-    setUploading(true)
-    setErrors((e) => ({ ...e, upload: '' }))
+  /** An analysis finishes even if another photo was opened meanwhile; it is then kept with its own photo. */
+  const asking = useRef(new Set<string>())
+  async function analyse(p: Photo) {
+    setBusy((b) => ({ ...b, analysis: true })); setErrors((e) => ({ ...e, analysis: '' }))
+    if (asking.current.has(p.id)) return
+    asking.current.add(p.id)
     try {
-      const pic = raf ? await rafJpeg(file) : file
+      const a = await askAnalysis(p.blob, p.measured)
+      if (current.current === p.id) setAnalysis(a); else setShots((l) => l.map((x) => (x.id === p.id ? { ...x, work: { ...x.work, analysis: a } } : x)))
+    } catch (e) { if (current.current === p.id) setErrors((x) => ({ ...x, analysis: (e as Error).message })) } finally { asking.current.delete(p.id); if (current.current === p.id) setBusy((b) => ({ ...b, analysis: false })) }
+  }
+
+  /** The open photo's work, as it is kept while another photo is open. */
+  const working = (): Work | null => {
+    const s = photo && roll.current.find((x) => x.id === photo.id)
+    return s ? { analysis, directions, refId, active, edits: refilm(edits, photo.film, s.film), maskId, jpeg: raw.state.status === 'ready' && !raw.state.on } : null
+  }
+  const latest = useRef(working), shown = useRef(photo); latest.current = working; shown.current = photo
+  const store = () => { const id = shown.current?.id, w = latest.current(); if (id && w) setShots((l) => l.map((x) => (x.id === id ? { ...x, work: w } : x))) }
+
+  const busyOpening = useRef(false)
+  async function openShot(id: string, keep = true) {
+    const s = roll.current.find((x) => x.id === id)
+    if (!s || busyOpening.current || id === current.current) return
+    busyOpening.current = true; setOpening(id)
+    try {
+      const raf = isRaf(s.file), pic = raf ? await rafJpeg(s.file) : s.file
       raw.cancel()
-      const [exif, r] = await Promise.all([readExif(pic), run<{ width: number; height: number; measured: Measured; blob: Blob }>('load', { file: pic })])
-      if (photo) URL.revokeObjectURL(photo.url)
-      const p: Photo = { id: crypto.randomUUID(), name: file.name || 'photo.png', format: raf ? 'RAF' : file.type.split('/')[1].toUpperCase(), raf, bytes: file.size, exif: exif.info, segment: exif.segment, film: exif.film, ...r, url: URL.createObjectURL(r.blob) }
-      clearWork()
-      current.current = p.id
-      setPhoto(p)
-      if (raf) raw.start(file, pic, p); else raw.stop()
-      analyse(p)
-    } catch (e) { setErrors((x) => ({ ...x, upload: (e as Error).message })) } finally { setUploading(false) }
+      const [exif, { developed, ...r }] = await Promise.all([readExif(pic), run<{ width: number; height: number; measured: Measured; blob: Blob; developed: boolean }>('load', { file: pic, id })])
+      const from = shown.current, was = from && roll.current.find((x) => x.id === from.id)
+      if (was && keep) { store(); remap.current((e) => refilm(e, from.film, was.film)) }
+      const old = from?.url
+      if (old) setTimeout(() => URL.revokeObjectURL(old), 2000)
+      const p: Photo = { id, name: s.name, format: raf ? 'RAF' : s.file.type.split('/')[1].toUpperCase(), raf, bytes: s.file.size, exif: exif.info, segment: exif.segment, film: exif.film, ...r, url: URL.createObjectURL(r.blob) }
+      const w = roll.current.find((x) => x.id === id)!.work
+      current.current = id; visit.current++
+      setPhoto(p); setAnalysis(w.analysis); setDirections(w.directions); setRefId(w.refId); setActive(w.active); setEdits(w.edits); setMaskId(w.maskId); setBrush((b) => ({ ...b, on: false, edit: false, take: false }))
+      setBusy({}); setErrors({}); setExporting(false); setApplied([])
+      if (raf) raw.start(s.file, pic, p, developed, !w.jpeg); else raw.stop()
+      if (!w.analysis) analyse(p)
+    } catch (e) { setErrors((x) => ({ ...x, upload: `${s.name}: ${(e as Error).message}` })) } finally { busyOpening.current = false; setOpening('') }
   }
-  function removePhoto() {
+  /** Adds photos to the roll and opens the first new one. The others follow while you work. */
+  async function add(files: File[]) {
+    if (!files.length) return
+    const good = files.filter((f) => isRaf(f) || TYPES.includes(f.type)), fit = good.slice(0, MAX_SHOTS - roll.current.length), bad: string[] = files.filter((f) => !good.includes(f)).map((f) => f.name || 'A file')
+    let note = '', first = true
+    setErrors((e) => ({ ...e, upload: '' }))
+    if (fit.length) setAdding((a) => ({ done: a?.done ?? 0, of: (a?.of ?? 0) + fit.length }))
+    for (const f of fit) {
+      try {
+        const s = await shotFrom(f)
+        setShots((l) => [...l, s])
+        if (first) { first = false; if (!current.current) { setMain('photo'); setTab('analysis') } await openShot(s.id) }
+      } catch (e) { bad.push(f.name); note = (e as Error).message }
+      setAdding((a) => (a && a.done + 1 < a.of ? { ...a, done: a.done + 1 } : null))
+    }
+    const text = [bad.length === 1 && files.length === 1 ? note || 'Use a RAF, JPG, PNG or WebP file.' : bad.length ? `${bad.slice(0, 3).join(', ')}${bad.length > 3 ? ` and ${bad.length - 3} more` : ''} could not be opened. Use RAF, JPG, PNG or WebP files.` : '', good.length > fit.length ? `Up to ${MAX_SHOTS} photos fit at a time, so ${good.length - fit.length} were left out.` : ''].filter(Boolean).join(' ')
+    if (text) setErrors((x) => ({ ...x, upload: text }))
+  }
+  async function removeShots(ids: string[]) {
+    const i = roll.current.findIndex((x) => x.id === current.current), stay = roll.current.filter((x) => !ids.includes(x.id)), gone = ids.includes(current.current ?? '')
+    if (busyOpening.current) return
+    if (gone && stay.length) { const next = roll.current.slice(i).find((x) => !ids.includes(x.id)) ?? stay[stay.length - 1]; await openShot(next.id, false); if (current.current !== next.id) return }
+    for (const x of roll.current) if (ids.includes(x.id)) { URL.revokeObjectURL(x.url); run('leave', { id: x.id }) }
+    setShots((l) => l.filter((x) => !ids.includes(x.id))); setMarked([]); setApplied([])
+    if (stay.length || !gone) return
     if (photo) URL.revokeObjectURL(photo.url)
-    current.current = null
+    current.current = null; visit.current++
     raw.stop()
-    setPhoto(null)
-    clearWork()
+    refs.forEach((r) => { URL.revokeObjectURL(r.url); run('forget', { id: r.id }) })
+    setPhoto(null); setAnalysis(null); setRefs([]); setDirections([]); setRefId(null); setActive(NONE); setEdits({}); setMain('photo'); setTab('analysis'); setBusy({}); setErrors({}); setExporting(false); setMaskId(null)
   }
+  /** Copies the look on screen to the other photos, or to the selected ones. Masks stay where they are: they were drawn for one photo. */
+  function applyToOthers() {
+    if (!photo) return
+    const key = active.startsWith('r:') ? active : NONE, to = roll.current.filter((x) => x.id !== photo.id && (!marked.length || marked.includes(x.id)))
+    setApplied(to.map(({ id, work }) => ({ id, work })))
+    setShots((l) => l.map((x) => {
+      if (!to.includes(x)) return x
+      const w = x.work, keep = Object.fromEntries(Object.entries(w.edits).filter(([k]) => !k.startsWith('r:') || k === key))
+      return { ...x, work: { ...w, active: key, edits: { ...keep, [key]: { ...refilm({ [key]: structuredClone(cfg) }, photo.film, x.film)[key], masks: w.edits[w.active]?.masks ?? [] } } } }
+    }))
+  }
+  function undoApply() { setShots((l) => l.map((x) => { const was = applied.find((a) => a.id === x.id); return was ? { ...x, work: was.work } : x })); setApplied([]) }
   async function addRefs(files: File[]) {
     if (!photo) return
-    const good = files.filter((f) => TYPES.includes(f.type)).slice(0, Math.max(0, MAX_REFS - refs.length)), at = photo.id
+    const good = files.filter((f) => TYPES.includes(f.type)).slice(0, Math.max(0, MAX_REFS - refs.length))
     setMain('references')
+    const seen = visit.current
     if (!good.length) return setErrors((e) => ({ ...e, refs: refs.length >= MAX_REFS ? `You can keep ${MAX_REFS} references at a time. Remove one first.` : 'That was not a picture this page can open. Copy the image itself (not its link), or save it and drop the file here.' }))
     setErrors((e) => ({ ...e, refs: '' }))
     const added: Reference[] = []
@@ -132,30 +195,32 @@ export default function App() {
     for (const f of good) {
       try {
         const id = crypto.randomUUID(), r = await run<{ width: number; height: number; measured: Measured; blob: Blob }>('reference', { file: f, id })
-        if (current.current !== at) return
         const ref: Reference = { id, name: f.name, ...r, url: URL.createObjectURL(r.blob) }
         added.push(ref)
         setRefs((x) => [...x, ref])
-        setRefId(id); setTab('reference')
+        if (visit.current === seen) { setRefId(id); setTab('reference') }
       } catch (e) { errored = true; setErrors((x) => ({ ...x, refs: (e as Error).message })) }
     }
     if (files.length > good.length && !errored) setErrors((e) => ({ ...e, refs: `Only ${good.length} of ${files.length} photos were added. Up to ${MAX_REFS} JPG, PNG or WebP photos fit at a time.` }))
-    if (added.length && !creating) create(added) // editing starts straight away; with several, the page stays here
+    if (added.length && !creating && visit.current === seen) create(added) // editing starts straight away; with several, the page stays here
   }
   function dropRef(id: string) {
     run('forget', { id })
     setRefs((x) => x.filter((r) => r.id !== id)); setDirections((x) => x.filter((d) => d.reference_id !== id))
     if (refId === id) setRefId(null)
     if (active === id) setActive(NONE)
+    setShots((l) => l.map((x) => ({ ...x, work: { ...x.work, directions: x.work.directions.filter((d) => d.reference_id !== id), refId: x.work.refId === id ? null : x.work.refId, active: x.work.active === id ? NONE : x.work.active } })))
   }
   async function create(list: Reference[]) {
     if (!photo) return
+    const at = visit.current
     let first = true
     for (const r of list) {
       if (first) { setRefId(r.id); setTab('reference'); setActive((a) => (a.startsWith('r:') ? NONE : a)) }
-      await task(`dir-${r.id}`, photo.id, async () => {
+      await task(`dir-${r.id}`, async () => {
         let reading: Reading | null = null, ai_error = ''
         try { reading = await readStyle(photo.blob, r.blob, photo.measured, r.measured) } catch (e) { ai_error = (e as Error).message }
+        if (visit.current !== at) throw new Error('left')
         const add = reading && extras(reading)
         const s = await run<{ config: Config; report: Report }>('solve', { id: r.id, transfer: reading?.transfer, extras: add?.set, ignore: reading?.scene_only_colours })
         if (add) s.report.explanations.push(...add.notes)
@@ -165,7 +230,7 @@ export default function App() {
         setEdits((x) => ({ ...x, [r.id]: { ...d.config, masks: x[r.id]?.masks ?? x[active]?.masks ?? [] } }))
         if (first) { setActive(r.id); setRefId(r.id); if (!keepPicking.current && list.length === 1) setMain('photo'); first = false }
       })
-      if (current.current !== photo.id) return
+      if (visit.current !== at) return
     }
   }
   const setGrain = (v: number) => {
@@ -183,7 +248,7 @@ export default function App() {
   }
   const spaceRef = useRef(space); spaceRef.current = space
   const pasted = useRef<(f: File[]) => void>(() => {})
-  pasted.current = (f) => (photo ? addRefs(f) : load(f[0]))
+  pasted.current = (f) => (photo ? addRefs(f) : add(f))
   useEffect(() => {
     const on = (e: ClipboardEvent) => { const f = [...(e.clipboardData?.files ?? [])]; if (f.length && spaceRef.current === 'photo') { e.preventDefault(); pasted.current(f) } }
     addEventListener('paste', on)
@@ -194,11 +259,11 @@ export default function App() {
   const dropProps = {
     onDragOver: (e: DragEvent) => { e.preventDefault(); setOver(true) },
     onDragLeave: (e: DragEvent) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(false) },
-    onDrop: (e: DragEvent) => { e.preventDefault(); setOver(false); const f = [...e.dataTransfer.files]; setSpace('photo'); if (space !== 'photo' || !photo || main !== 'references') load(f[0]) /* References takes its own drops */ },
+    onDrop: (e: DragEvent) => { e.preventDefault(); setOver(false); const f = [...e.dataTransfer.files]; setSpace('photo'); if (space !== 'photo' || !photo || main !== 'references') add(f) /* References takes its own drops */ },
   }
   const creating = Object.entries(busy).some(([k, v]) => k.startsWith('dir-') && v)
   const label = (d: Direction) => d.reading?.style_label || 'Measured match'
-  const file = <input ref={input} type="file" accept=".raf,.RAF,.jpg,.jpeg,.png,.webp" className="hidden" aria-label="Choose a photo" onChange={(e) => { load(e.target.files?.[0]); e.target.value = '' }} />
+  const file = <input ref={input} type="file" multiple accept=".raf,.RAF,.jpg,.jpeg,.png,.webp" className="hidden" aria-label="Choose a photo" onChange={(e) => { add([...(e.target.files ?? [])]); e.target.value = '' }} />
 
   // Undo, looks, scopes and shortcuts
   const say = (text: string) => setToast((t) => ({ n: (t?.n ?? 0) + 1, text }))
@@ -248,6 +313,7 @@ export default function App() {
     else if (main !== 'photo') return
     else if ('1234'.includes(k)) setView(VIEWS[Number(k) - 1][0])
     else if (k === 'j' || k === 'k') { const i = looks.findIndex((l) => l.id === active), l = looks[i + (k === 'j' ? -1 : 1)]; if (l) pick(l) }
+    else if ((k === 'arrowleft' || k === 'arrowright') && !t.closest?.('input,[role=slider],[role=separator]')) { const x = shots[shots.findIndex((v) => v.id === photo.id) + (k === 'arrowleft' ? -1 : 1)]; if (x) { used(); openShot(x.id) } }
     else if (k === '+' || k === '=') zoomBy(1.4)
     else if (k === '-') zoomBy(1 / 1.4)
     else if (k === '0') setZoom(FIT)
@@ -283,7 +349,7 @@ export default function App() {
       <span className="flex flex-1 justify-end"><IconButton icon="keys" label="Keyboard shortcuts" keys="?" onClick={() => setHelp(true)} /></span>
     </footer>
   )
-  const dropping = over && photo && space === 'photo' && <div className="pointer-events-none fixed inset-0 z-50 grid place-items-center bg-black/60"><p className="rounded-lg border border-powder bg-panel px-6 py-4 text-lg font-semibold">{main === 'references' ? 'Drop to add a reference' : 'Drop to open this photo instead'}</p></div>
+  const dropping = over && photo && space === 'photo' && <div className="pointer-events-none fixed inset-0 z-50 grid place-items-center bg-black/60"><p className="rounded-lg border border-powder bg-panel px-6 py-4 text-lg font-semibold">{main === 'references' ? 'Drop to add a reference' : 'Drop to add photos'}</p></div>
   const dialog = help && <Shortcuts reel={space === 'video'} onClose={() => setHelp(false)} />
 
   // The video workspace stays alive while you go back to the photo, so nothing in it is lost.
@@ -295,7 +361,7 @@ export default function App() {
   if (!photo) return <div className="shell" {...dropProps}>{file}{video}{motion}<Start over={over} uploading={uploading} error={errors.upload} onOpen={() => input.current?.click()} />{bottom}{dialog}</div>
 
   const nav = (on: boolean) => `flex w-full items-center justify-between gap-2 rounded-[5px] px-3 py-2 text-left transition-colors max-lg:justify-center max-lg:rounded-none max-lg:border-b-2 max-lg:px-1 max-lg:text-[13px] max-lg:[font-stretch:84%] ${on ? 'bg-raised text-powder max-lg:border-powder max-lg:bg-transparent' : 'hover:bg-raised/60 max-lg:border-transparent'}`
-  const replace = <><button className="link" disabled={uploading} onClick={() => input.current?.click()}>{uploading ? 'Opening…' : 'Replace'}</button><button className="link" onClick={removePhoto}>Remove</button></>
+  const replace = <><button className="link whitespace-nowrap" aria-label="Add photos" onClick={() => input.current?.click()}>Add<span className="max-lg:hidden"> photos</span></button><button className="link" disabled={!!opening} onClick={() => removeShots([photo.id])}>Remove</button></>
   const layer = tab === 'masks' && view === 'edited' && mask && !peek ? <MaskLayer key={mask.id} mask={mask} ratio={photo.width / photo.height} show={showMask} brush={brush} photo={{ key: photo.url, blob: async () => photo.blob }} onChange={setMask} onDraw={() => setShowMask(true)} /> : undefined
   const tabs: [Tab, string][] = [['analysis', 'Analysis'], ['reference', recipe ? 'Recipe' : 'Reference'], ['adjust', 'Adjust'], ['masks', 'Masks']]
   const gallery = main !== 'photo', atStart = recipe ? same({ ...cfg, masks: [] }, recipeConfig(recipe, photo.film, grain)) : !!proposal && same({ ...cfg, masks: [] }, proposal.config)
@@ -312,9 +378,9 @@ export default function App() {
         <IconButton icon="right" label="Right panel" keys="]" aria-pressed={right} className="max-lg:hidden" onClick={() => setRight(!right)} />
         <IconButton icon="below" label="Details panel" aria-pressed={right} className="lg:hidden" onClick={() => setRight(!right)} />
         <div data-export><button className="btn-main ml-1" aria-expanded={exporting} onClick={() => setExporting(!exporting)}>Export</button>
-        {exporting && <ExportBar photo={photo} config={cfg} label={proposal ? label(proposal) : recipe?.name ?? ''} untouched={untouched} />}</div>
+        {exporting && <ExportBar photo={photo} config={cfg} label={proposal ? label(proposal) : recipe?.name ?? ''} untouched={untouched} shots={shots} marked={marked} current={() => { store(); return roll.current }} />}</div>
       </header>}
-      <div className="desk" data-left={left && !focus} data-right={right && !focus} data-dragging={dragging} style={dock ? ({ '--r': `${dock}px` } as CSSProperties) : undefined}>
+      <div className="desk" data-left={left && !focus} data-right={right && !focus} data-dragging={dragging} inert={!!opening} style={dock ? ({ '--r': `${dock}px` } as CSSProperties) : undefined}>
         <aside className={`min-w-0 overflow-hidden bg-raven max-lg:shrink-0 lg:border-r lg:border-line ${focus ? 'max-lg:hidden' : ''}`} inert={focus || (!left && innerWidth >= 1024)}>
           <div className="side h-full lg:overflow-y-auto lg:p-3">
             <div className="max-lg:hidden">
@@ -393,19 +459,20 @@ export default function App() {
           </div>
         </aside>
       </div>
+      {!focus && (shots.length > 1 || adding) && <Roll shots={shots} open={photo.id} opening={opening} live={cfg === blank ? undefined : refilm({ [active]: cfg }, photo.film, shots.find((x) => x.id === photo.id)?.film ?? null)[active]} marked={marked} adding={adding} applied={applied.length} canApply={!untouched} onOpen={openShot} onMark={setMarked} onRemove={removeShots} onAdd={() => input.current?.click()} onApply={applyToOthers} onUndo={undoApply} />}
       {video}{motion}{bottom}{dropping}{dialog}
     </div>
   )
 }
 
-const STEPS: [string, string][] = [['Open a photo', 'M6 8h48v26H6zM6 27l13-11 11 9 8-6 16 13'], ['Choose a look', 'M4 13h15v16H4zM41 13h15v16H41zM22.500 13h15v16h-15z'], ['Fine-tune', 'M8 12h44M8 21h44M8 30h44M20 8v8M38 17v8M27 26v8'], ['Export', 'M30 7v20M22 20l8 8 8-8M12 29v6h36v-6']]
+const STEPS: [string, string][] = [['Open photos', 'M6 8h48v26H6zM6 27l13-11 11 9 8-6 16 13'], ['Choose a look', 'M4 13h15v16H4zM41 13h15v16H41zM22.500 13h15v16h-15z'], ['Fine-tune', 'M8 12h44M8 21h44M8 30h44M20 8v8M38 17v8M27 26v8'], ['Export', 'M30 7v20M22 20l8 8 8-8M12 29v6h36v-6']]
 /** Empty state: a contact sheet with the first frame marked, because that is the step to do now. */
 function Start({ over, uploading, error, onOpen }: { over: boolean; uploading: boolean; error?: string; onOpen: () => void }) {
   return (
     <main className="flex min-h-0 flex-1 flex-col">
       <button onClick={onOpen} disabled={uploading} className={`flex min-h-52 flex-1 flex-col items-center justify-center px-6 text-center transition-colors focus-visible:outline-offset-[-6px] disabled:opacity-100 ${over ? 'bg-[#3a3a3a]' : 'bg-stage hover:bg-[#2f2f2f]'}`}>
-        <span className="text-4xl font-semibold tracking-tight [font-stretch:88%] sm:text-6xl">{uploading ? 'Opening your photo…' : over ? 'Let go to open it' : 'Drop a photo here'}</span>
-        {uploading ? <span className="busy-bar mt-6 w-60" /> : <span className="mt-4 max-w-lg text-base text-balance text-[#bdbdbd]">or click to choose one, or paste it. Fujifilm RAF, JPG, PNG or WebP. Your file stays in this browser; a smaller copy goes to Claude for the analysis.</span>}
+        <span className="text-4xl font-semibold tracking-tight [font-stretch:88%] sm:text-6xl">{uploading ? 'Opening your photos…' : over ? 'Let go to open' : 'Drop your photos here'}</span>
+        {uploading ? <span className="busy-bar mt-6 w-60" /> : <span className="mt-4 max-w-lg text-base text-balance text-[#bdbdbd]">or click to choose one or several. Fujifilm RAF, JPG, PNG or WebP. Your files stay in this browser; a smaller copy of each photo you open goes to Claude for the analysis.</span>}
       </button>
       {error && <div className="bg-stage px-5 pb-4"><Notice bad>{error}</Notice></div>}
       <ol className="grid shrink-0 grid-cols-4 gap-2 border-t border-line bg-raven p-3 sm:gap-4 sm:p-5">
@@ -418,18 +485,43 @@ function Start({ over, uploading, error, onOpen }: { over: boolean; uploading: b
   )
 }
 
-function ExportBar({ photo, config, label, untouched }: { photo: Photo; config: Config; label: string; untouched: boolean }) {
+const slug = (t: string) => t.replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '')
+function ExportBar({ photo, config, label, untouched, shots, marked, current }: { photo: Photo; config: Config; label: string; untouched: boolean; shots: Shot[]; marked: string[]; current: () => Shot[] }) {
   const [format, setFormat] = useState<'jpg' | 'png'>('jpg')
   const [quality, setQuality] = useState(95)
-  const [state, setState] = useState<{ busy?: boolean; error?: string; done?: string }>({})
+  const [many, setMany] = useState(marked.length > 1)
+  const [state, setState] = useState<{ busy?: string; error?: string; done?: string }>({}), stop = useRef(false)
+  useEffect(() => () => { stop.current = true }, [])
+  const count = marked.length || shots.length
   async function go() {
-    setState({ busy: true })
+    stop.current = false
+    setState({ busy: 'Exporting, a few seconds…' })
     try {
-      const type = format === 'jpg' ? 'image/jpeg' : 'image/png', slug = (t: string) => t.replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '')
-      const blob = await run<Blob>('export', { config, type, quality: quality / 100 })
-      const filename = `${slug(photo.name.replace(/\.[^.]+$/, '')) || 'photo'}_${slug(label).toLowerCase().slice(0, 40) || 'edited'}.${format}`
-      const downloads = await downloadsReady
+      const type = format === 'jpg' ? 'image/jpeg' : 'image/png', downloads = await downloadsReady
       if (!downloads) throw new Error('Saving files is not available in this view. Open the page on claude.ai in a browser.')
+      const base = (n: string) => slug(n.replace(/\.[^.]+$/, '')) || 'photo'
+      if (many && shots.length > 1) {
+        const list = current().filter((x) => !marked.length || marked.includes(x.id)), files: { name: string; data: Blob }[] = [], failed: string[] = [], jpeg: string[] = [], used = new Set<string>()
+        for (const [i, x] of list.entries()) {
+          if (stop.current) return
+          setState({ busy: `Exporting ${i + 1} of ${list.length}…` })
+          try {
+            const { data, camera } = await finishShot(x, type, quality / 100), look = x.work.active.startsWith('r:') ? slug(x.work.active.slice(2)).toLowerCase() : x.work.edits[x.work.active] ? 'edited' : 'original'
+            let name = `${base(x.name)}_${look}`
+            for (let n = 2; used.has(name.toLowerCase()); n++) name = `${base(x.name)}-${n}_${look}`
+            if (camera) jpeg.push(x.name)
+            used.add(name.toLowerCase()); files.push({ name: `${name}.${format}`, data })
+          } catch { failed.push(x.name) }
+        }
+        if (stop.current) return
+        if (!files.length) throw new Error('None of these photos could be exported. Try again with fewer photos.')
+        setState({ busy: 'Putting them in one ZIP…' })
+        await downloads.save({ filename: `photos_${files.length}.zip`, data: await zip(files) })
+        const lost = [failed.length ? `These could not be exported: ${failed.join(', ')}.` : '', jpeg.length ? `The RAW could not be developed for ${jpeg.join(', ')}, so the camera JPEG was used.` : ''].filter(Boolean).join(' ')
+        return setState(lost ? { error: `Saved ${files.length} photos. ${lost}` } : { done: `Saved ${files.length} photos in photos_${files.length}.zip.` })
+      }
+      const blob = await run<Blob>('export', { config, type, quality: quality / 100 })
+      const filename = `${base(photo.name)}_${slug(label).toLowerCase().slice(0, 40) || 'edited'}.${format}`
       await downloads.save({ filename, data: format === 'jpg' ? withExif(blob, photo.segment) : blob })
       setState({ done: `Saved ${filename}.` })
     } catch (e) {
@@ -439,11 +531,14 @@ function ExportBar({ photo, config, label, untouched }: { photo: Photo; config: 
   }
   return (
     <div className="rise absolute top-full right-2 z-40 mt-1 w-[min(20rem,calc(100vw-1rem))] rounded-lg border border-line bg-panel p-4 shadow-[0_12px_32px_rgb(0_0_0/0.5)]" role="group" aria-label="Export options">
-      <fieldset className="flex items-center gap-5"><legend className="sr-only">Format</legend>{(['jpg', 'png'] as const).map((f) => <label key={f} className="flex items-center gap-1.5"><input type="radio" name="format" className="accent-powder" checked={format === f} onChange={() => setFormat(f)} />{f.toUpperCase()}</label>)}<span className="num ml-auto text-dim">{photo.width} × {photo.height}</span></fieldset>
+      {shots.length > 1 && <fieldset disabled={!!state.busy} className="mb-3 space-y-1.5 border-b border-line pb-3"><legend className="sr-only">Which photos</legend>
+        <label className="flex items-center gap-1.5"><input type="radio" name="which" className="accent-powder" checked={!many} onChange={() => setMany(false)} />This photo</label>
+        <label className="flex items-center gap-1.5"><input type="radio" name="which" className="accent-powder" checked={many} onChange={() => setMany(true)} />{marked.length ? `${count} selected, in a ZIP` : `All ${count} photos, in a ZIP`}</label></fieldset>}
+      <fieldset className="flex items-center gap-5"><legend className="sr-only">Format</legend>{(['jpg', 'png'] as const).map((f) => <label key={f} className="flex items-center gap-1.5"><input type="radio" name="format" className="accent-powder" checked={format === f} onChange={() => setFormat(f)} />{f.toUpperCase()}</label>)}{!(many && shots.length > 1) && <span className="num ml-auto text-dim">{photo.width} × {photo.height}</span>}</fieldset>
       {format === 'jpg' && <label className="mt-3 flex items-center gap-3">Quality<input type="range" className="range" min={60} max={100} value={quality} onChange={(e) => setQuality(Number(e.target.value))} /><span className="num w-7 text-right">{quality}</span></label>}
-      <button className="btn-main mt-4 w-full" disabled={state.busy} onClick={go}>{state.busy ? 'Exporting, a few seconds…' : `Export ${format.toUpperCase()}`}</button>
+      <button className="btn-main mt-4 w-full" disabled={!!state.busy} onClick={go}>{state.busy ?? `Export ${format.toUpperCase()}`}</button>
       {state.busy && <div className="busy-bar mt-3" />}
-      {(state.done || state.error || untouched) && <p role="status" className={`mt-3 ${state.error ? 'text-pop' : 'text-dim'}`}>{state.error || state.done || 'No edits yet: this exports a copy that looks like the original.'}</p>}
+      {(state.done || state.error || (untouched && !many)) && <p role="status" className={`mt-3 ${state.error ? 'text-pop' : 'text-dim'}`}>{state.error || state.done || 'No edits yet: this exports a copy that looks like the original.'}</p>}
     </div>
   )
 }

@@ -7,6 +7,7 @@ Two pages that run as Claude artifacts. Everything happens in the browser; photo
 React, TypeScript and Vite.
 
 - Photo: RAF developing (LibRaw), film recipes, reference looks, scopes, JPG and PNG export
+- Several photos at once (up to 40): each keeps its own edit, references and undo steps; one look can be copied to all or to a selection; all export in one ZIP
 - Masks: click an object to select it, a brush that selects whole objects, lasso, gradients and ranges; editable outline points; masks stack as layers
 - References: several uploads at once; Unsplash in the browser, plus Flickr, Wikimedia Commons and museums through Openverse in the installed app
 - Motion: one photo becomes a clip of up to 3 seconds, with depth, a painted-in background, a walking camera and wind on plants

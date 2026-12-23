@@ -12,6 +12,14 @@ async function use(s: Source) {
   return { width: full.width, height: full.height, measured: measure(view), blob: await encode(view, 'image/jpeg', 0.92) }
 }
 const refs = new Map<string, Pic>()
+// Photos opened lately stay decoded, so going back to one is quick. The oldest leave first once they hold too much memory.
+const kept = new Map<string, { camera: Source; sensor: Source | null }>(), weight = (s: Source | null) => (s ? s.full.data.byteLength : 0)
+let open = ''
+function trim() {
+  let sum = 0
+  for (const k of kept.values()) sum += weight(k.camera) + weight(k.sensor)
+  for (const [id, k] of kept) { if (sum < 700e6) break; if (id !== open) { sum -= weight(k.camera) + weight(k.sensor); kept.delete(id) } }
+}
 
 async function decode(file: Blob, long = 0): Promise<Pic> {
   const b = await createImageBitmap(file)
@@ -31,12 +39,19 @@ async function encode(p: Pic, type: string, quality: number): Promise<Blob> {
 }
 
 const ops = {
-  async load({ file }: { file: Blob }) {
-    const p = await decode(file)
-    sensor = null; refs.clear()
-    return use((camera = source(p)))
+  async load({ file, id }: { file: Blob; id: string }) {
+    const k = kept.get(id) ?? { camera: source(await decode(file)), sensor: null }
+    kept.delete(id); kept.set(id, k); open = id; trim()
+    ;({ camera, sensor } = k)
+    return { ...(await use(k.camera)), developed: !!k.sensor }
   },
-  async raw({ data, width, height }: { data: Uint16Array; width: number; height: number }) { return use((sensor = source({ data, width, height, scene: true }))) },
+  async raw({ data, width, height }: { data: Uint16Array; width: number; height: number }) { sensor = source({ data, width, height, scene: true }); const k = kept.get(open); if (k) k.sensor = sensor; trim(); return use(sensor) },
+  async leave({ id }: { id: string }) { kept.delete(id) },
+  /** A finished file for any photo of the roll: from memory if it is still there, or from its file or its developed RAW. */
+  async finish({ id, file, scene, raw, config, type, quality }: { id?: string; file?: Blob; scene?: { data: Uint16Array; width: number; height: number }; raw: boolean; config: Config; type: string; quality: number }) {
+    const k = id ? kept.get(id) : null, p: Pic | null | undefined = scene ? { ...scene, scene: true } : file ? await decode(file) : raw ? k?.sensor?.full : k?.camera.full
+    return p ? { width: p.width, height: p.height, blob: await encode(render(p, config), type, quality) } : null
+  },
   async source({ raw }: { raw: boolean }) { const s = raw ? sensor : camera; if (!s) throw new Error('That version of the photo is not loaded.'); return use(s) },
   async reference({ file, id }: { file: Blob; id: string }) {
     const p = await decode(file, 1600)

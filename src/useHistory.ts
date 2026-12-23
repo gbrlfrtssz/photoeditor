@@ -6,10 +6,10 @@ const text = (s: Step) => s.active + JSON.stringify(s.edits[s.active] ?? null)
 
 /** Undo and redo for the edits. A slider drag counts as one step: a step is stored once the change has been still for a moment. */
 export function useHistory(photo: string, live: Step, restore: (s: Step) => void) {
-  const h = useRef({ photo, now: live, past: [] as Step[], next: [] as Step[] }), latest = useRef(live)
+  const h = useRef({ photo, now: live, past: [] as Step[], next: [] as Step[] }), kept = useRef(new Map<string, typeof h.current>()), latest = useRef(live)
   const [, bump] = useState(0)
   latest.current = live
-  if (h.current.photo !== photo) h.current = { photo, now: live, past: [], next: [] }
+  if (h.current.photo !== photo) { kept.current.set(h.current.photo, h.current); h.current = kept.current.get(photo) ?? { photo, now: live, past: [], next: [] } }
   const store = useCallback(() => {
     const s = h.current, v = latest.current
     if (v.edits === s.now.edits && v.active === s.now.active) return

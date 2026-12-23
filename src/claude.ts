@@ -3,6 +3,7 @@ import type { Analysis, Measured, PresetFind, Reading } from './types'
 
 type Sample = { json: (input: string, o?: object) => Promise<unknown>; limits: () => Promise<{ images?: object; webSearch?: unknown }> }
 type Embed = { render?: (el: HTMLElement, call: object) => Promise<{ status: string; update: (c: object) => void; remove: () => void; onStatus: (f: (s: { status: string }) => void) => void; onMessage?: (f: (m: unknown) => void) => void }> }
+type Mcp = { callTool: (server: string, tool: string, input: object) => Promise<{ payload?: unknown }> }
 type Downloads = { save: (r: { filename: string; data: Blob }) => Promise<unknown> }
 type Entry = { name: string; isFile: boolean; isDirectory: boolean }
 /** In a browser only `install` is there; the rest exists in the installed app's window. */
@@ -10,7 +11,7 @@ export type Desktop = { install: { state: () => Promise<string>; request: () => 
   os?: { platform: () => Promise<string>; tmpdir: () => Promise<string> }; fs?: { readdir: (p: string) => Promise<Entry[]>; stat: (p: string) => Promise<{ size: number; mtimeMs: number }>; readFile: (p: string) => Promise<Uint8Array>; rm: (p: string, o?: { force?: boolean }) => Promise<void> }
   childProcess?: { exec: (c: string, o?: { timeout?: number; input?: string }) => Promise<{ stdout: string; code: number | null }> } }
 const use = async <T,>(name: string): Promise<T | null> => { try { return (await (window as unknown as { claude?: { use: (n: string) => Promise<T | null> } }).claude?.use(name)) ?? null } catch { return null } }
-export const sampleReady = use<Sample>('sample'), embedReady = use<Embed>('embed'), downloadsReady = use<Downloads>('downloads'), desktopReady = use<Desktop>('desktop')
+export const sampleReady = use<Sample>('sample'), embedReady = use<Embed>('embed'), downloadsReady = use<Downloads>('downloads'), desktopReady = use<Desktop>('desktop'), mcpReady = use<Mcp>('mcp')
 
 const WHY: Record<string, string> = {
   not_granted: 'Claude was not allowed to run on this page. Reload the page and choose Allow to use the AI parts. The sliders and export work without it.',
@@ -38,7 +39,7 @@ export async function analyse(photo: Blob, measured: Measured): Promise<Analysis
 Each description is one or two short sentences that say what you see and why it matters. Give 2-4 strengths and 3-5 editing opportunities, each with a reason tied to something visible. Use Australian English spelling.
 Measured values for this file (trust them over your impression; brightness 0-100, casts in Lab): ${JSON.stringify(measured)}
 
-search_queries: 5 short queries of 2-4 common words for finding photographs in a stock library that LOOK like this one or show an editing style that would suit it. Lead with light, palette, mood, genre and grading, not just the subject. Make them clearly different from each other.
+search_queries: 5 short queries of 2 common words, 3 at most, for finding photographs in a stock library that LOOK like this one or show an editing style that would suit it. Lead with light, palette, mood, genre and grading, not just the subject. Make them clearly different from each other.
 
 Reply with only this JSON object:
 {"main_subject":"","environment":"","category":"","composition":"","lighting":"","colour_palette":"","colour_temperature":"","contrast":"","dynamic_range":"","shadows_and_highlights":"","mood":"","strengths":[""],"editing_opportunities":[{"change":"","why":""}],"search_queries":[""]}`, { images: [photo] })

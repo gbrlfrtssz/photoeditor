@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent, type RefObject } from 'react'
 import { Segments } from './chrome'
-import { embedReady, type Desktop } from './claude'
+import type { Desktop } from './claude'
 import { MAX_REFS } from './config'
 import { bring, gallery, search, type Found } from './openverse'
 import { openPictures, readTransfer, type Pickup } from './pickup'
 import { Busy, Notice, Palette } from './ui'
+import Unsplash from './Unsplash'
 import type { Reference } from './types'
 
 const enc = encodeURIComponent
@@ -18,33 +19,6 @@ const SITES: [string, (q: string) => string][] = [
   ['500px', (q) => `https://500px.com/search?q=${enc(q)}&type=photos`],
   ['Google Images', (q) => `https://www.google.com/search?udm=2&q=${enc(q + ' photography')}`],
 ]
-
-/** Unsplash's own results app, running with the person's Unsplash connector. */
-function Unsplash({ query, box }: { query: string; box: RefObject<HTMLDivElement | null> }) {
-  const live = useRef<{ update: (c: object) => void; remove: () => void } | null>(null)
-  const [off, setOff] = useState(false)
-  useEffect(() => {
-    let gone = false
-    const call = { server: 'Unsplash', tool: 'search_photos', input: { query, per_page: 12 }, theme: 'dark' }
-    if (live.current) { live.current.update(call); return }
-    embedReady.then(async (embed) => {
-      if (gone || !box.current) return
-      if (!embed?.render) return setOff(true)
-      try {
-        const e = await embed.render(box.current, call)
-        if (gone) return e.remove()
-        live.current = e
-        e.onStatus((s) => setOff(s.status === 'blocked' || s.status === 'fallback'))
-      } catch { setOff(true) }
-    })
-    return () => { gone = true }
-  }, [query, box])
-  useEffect(() => () => { live.current?.remove(); live.current = null }, [])
-  return <>
-    <div ref={box} title={`Unsplash photos: ${query}`} />
-    {off && <Notice>Unsplash results cannot be shown here. Check that Unsplash is connected to Claude, or <a className="link" href={`https://unsplash.com/s/photos/${enc(query)}`} target="_blank" rel="noreferrer">open this search on Unsplash</a>.</Notice>}
-  </>
-}
 
 /** Openverse results with one click to pick each and one button to use them all. Only in the installed app. */
 function FreePhotos({ query, room, api, onUse }: { query: string; room: number; api: Desktop; onUse: (f: Promise<Pickup>) => Promise<void> }) {
@@ -135,7 +109,7 @@ export default function References({ refs, done, queries, thinking, error, worki
   const touch = matchMedia('(pointer: coarse)').matches, full = refs.length >= MAX_REFS
   const title = over ? 'Drop to use as references' : opening ? 'Opening the photos…' : full ? `${MAX_REFS} references is the limit. Remove one to add another.` : touch ? 'Copy a photo, then hold here and choose Paste'
     : focus === 'away' || focus === 'results' ? `Copied it? Click here, then press ${KEY}` : picked ? `Now press ${KEY}` : `Copy a photo, then press ${KEY}`
-  const help = picked && focus === 'results' ? 'Right-click the photo and choose Copy image first.' : picked ? 'No Copy image in the menu? Download the photo, then drop the file here.' : "Or drop photos here, one or several. Each becomes an edit."
+  const help = picked && focus === 'results' ? 'Right-click the photo and choose Copy image first.' : picked ? 'No Copy image in the menu? Download the photo, then drop the file here.' : touch ? 'Or tap Upload photos and choose one or several.' : "Or drop photos here, one or several. Each becomes an edit."
   return (
     <div className="flex h-full flex-col">
       <section className="border-b border-line px-4 py-3 lg:px-6" aria-label="Add a reference">
@@ -169,7 +143,7 @@ export default function References({ refs, done, queries, thinking, error, worki
         <form className="mt-3 flex gap-2" onSubmit={search}><input id="ref-search" className="field" aria-label="Search for references" placeholder="Or write your own search" value={text} onChange={(e) => setText(e.target.value)} /><button className="btn" disabled={!text.trim()}>Search</button></form>
         {query && <>
           <p className="mt-3">Same search on {[['Unsplash', (q: string) => `https://unsplash.com/s/photos/${enc(q)}`] as const, ...SITES].map(([n, f], i) => <span key={n}>{i > 0 && ', '}<a className="link" href={f(query)} target="_blank" rel="noreferrer">{n}</a></span>)}.</p>
-          <p className="mb-3 text-dim">{source === 'unsplash' ? 'With one of these in a window beside this one, drag a photo straight in. Photos in the panel below cannot be dragged, so copy them.' : 'With one of these in a window beside this one, drag a photo straight in, or click photos below to pick them.'}</p>
+          <p className="mb-3 text-dim">{touch ? 'Open one, save a photo to your phone, then come back and tap Upload photos.' : source === 'unsplash' ? 'With one of these in a window beside this one, drag a photo straight in. Photos in the panel below cannot be dragged, so copy them.' : 'With one of these in a window beside this one, drag a photo straight in, or click photos below to pick them.'}</p>
           {free?.ready && <Segments label="Photo source" value={source} options={[['free', 'Flickr, Wikimedia, museums'], ['unsplash', 'Unsplash']]} onChange={setSource} className="-ml-2 mb-3" />}
           {free?.ready && source === 'free' ? <FreePhotos query={query} room={MAX_REFS - refs.length} api={free.api} onUse={take} /> : <Unsplash query={query} box={results} />}
           {free?.install && <div className="mt-4 border-t border-line pt-3"><p className="mb-2 text-dim">Installed as an app, this page also shows free photos from Flickr, Wikimedia Commons and museums here, and you can pick several with a click. A browser page is not allowed to load them. The app will ask to run programs; that is for downloading the photos.</p><button className="btn" onClick={() => free.api.install[free.install!]!().then(() => gallery().then(setFree), () => setNote('Claude could not install the app here. Use Install as app in the menu of this artifact.'))}>{free.install === 'open' ? 'Open the app' : 'Install as app'}</button></div>}

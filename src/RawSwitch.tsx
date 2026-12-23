@@ -11,7 +11,7 @@ type Edits = Record<string, Config>
 const IDLE: State = { status: 'idle', on: false, text: '' }
 
 /** A recipe skips its film simulation when the picture already has it baked in. That is true for the camera JPEG and never for the RAW. */
-const refilm = (edits: Edits, from: string | null, to: string | null): Edits => from === to ? edits : Object.fromEntries(Object.entries(edits).map(([k, c]) => {
+export const refilm = (edits: Edits, from: string | null, to: string | null): Edits => from === to ? edits : Object.fromEntries(Object.entries(edits).map(([k, c]) => {
   const r = k.startsWith('r:') && [...RECIPES, ...SIMS].find((x) => 'r:' + x.name === k)
   return [k, r && c.film === recipeConfig(r, from).film ? { ...c, film: recipeConfig(r, to).film } : c]
 }))
@@ -34,15 +34,21 @@ export function useRaw(setPhoto: Dispatch<SetStateAction<Photo | null>>, setEdit
   const stop = useCallback(() => { job.current?.stop(); job.current = null; working.current = false; setState(IDLE) }, [])
   /** Drops a RAW still being developed, before the engine opens another photo. A finished one stays until that photo has opened. */
   const cancel = useCallback(() => { if (working.current) stop() }, [stop])
-  const start = useCallback(async (file: Blob, jpeg: Blob, photo: Photo) => {
+  const start = useCallback(async (file: Blob, jpeg: Blob, photo: Photo, developed = false, on = true) => {
     stop()
+    if (developed) {
+      job.current = { id: photo.id, stop: () => {}, jpeg: photo }
+      if (!on) return setState({ status: 'ready', on: false, text: '' })
+      try { return show(photo.id, await run<Loaded>('source', { raw: true }), true) } catch { /* developed again below */ }
+    }
     const id = photo.id, task = developRaf(file, jpeg, (text) => { if (job.current?.id === id) setState({ status: 'working', on: false, text }) })
     job.current = { id, stop: task.stop, jpeg: photo }
     working.current = true
     try {
       const { data, width, height } = await task.done
       if (job.current?.id !== id) return
-      show(id, await run<Loaded>('raw', { data, width, height }, [data.buffer]), true)
+      const r = await run<Loaded>('raw', { data, width, height }, [data.buffer])
+      show(id, on ? r : await run<Loaded>('source', { raw: false }), on)
     } catch (e) { if (job.current?.id === id) setState({ status: 'failed', on: false, text: `The RAW could not be developed: ${(e as Error).message}. You are editing the camera JPEG instead.` }) } finally { if (job.current?.id === id) working.current = false }
   }, [show, stop])
   const choose = useCallback(async (on: boolean) => {

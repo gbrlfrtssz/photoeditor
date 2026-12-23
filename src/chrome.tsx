@@ -23,7 +23,7 @@ export const Pencil = () => (
 )
 
 const REEL: [string, string][] = [['Space', 'Play or pause'], ['← and →', 'Previous and next shot'], ['T', 'Add text here'], ['Delete', 'Remove the chosen shot or text'], ['Ctrl Z', 'Undo'], ['Ctrl Shift Z', 'Redo'], ['?', 'This list']]
-const KEYS: [string, string][] = [['B (hold)', 'See the original'], ['1 2 3 4', 'Before / After, Original, Edited, Side by side'], ['J and K', 'Previous and next look'], ['Ctrl Z', 'Undo'], ['Ctrl Shift Z', 'Redo'],
+const KEYS: [string, string][] = [['B (hold)', 'See the original'], ['1 2 3 4', 'Before / After, Original, Edited, Side by side'], ['J and K', 'Previous and next look'], ['← and →', 'Previous and next photo'], ['Ctrl Z', 'Undo'], ['Ctrl Shift Z', 'Redo'],
   ['+ and −', 'Zoom, or use the mouse wheel'], ['0', 'Fit the photo'], ['H', 'Hand, to move a zoomed photo'], ['F', 'Focus view'], ['[ and ]', 'Hide the left or right panel'], ['Double-click', 'Reset a slider or wheel'], ['?', 'This list']]
 export function Shortcuts({ reel, onClose }: { reel: boolean; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null)

@@ -28,7 +28,7 @@ with sync_playwright() as p:
   def shot():
     pg.wait_for_timeout(1200);s=pg.evaluate("async()=>{const b=await(await fetch(document.querySelector('img[alt=Edited]').src)).blob();return Array.from(new Uint8Array(await b.arrayBuffer()))}");return Image.open(io.BytesIO(bytes(s))).convert('RGB')
   mean=lambda im,x,y:round(float(np.asarray(im.convert('L').crop((int(im.width*x)-12,int(im.height*y)-12,int(im.width*x)+12,int(im.height*y)+12))).mean()),1)
-  def load(f):pg.locator('input[aria-label="Choose a photo"]').first.set_input_files(f);pg.get_by_text('Editing opportunities').wait_for(timeout=60000);pg.wait_for_timeout(600);pg.get_by_role('tab',name='Masks').click()
+  def load(f):pg.locator('input[aria-label="Choose a photo"]').first.set_input_files(f);pg.locator(f'aside p[title="{f.split("/")[-1]}"]').wait_for(timeout=60000);pg.wait_for_timeout(1500);pg.get_by_role('tab',name='Masks').click()
   load('/tmp/DSCF1234.jpg');before=shot();t=time.time()
   B('Object').click();click((.29,.5));print('object click %.1fs area'%(time.time()-t),area());pg.screenshot(path='/tmp/o1.png');print(errs,pg.locator('[data-mask-layer] [role=status]').all_inner_texts())
   t=time.time();click((.9,.6));print('second thing %.1fs area'%(time.time()-t),area());click((.9,.6),True);print('Alt takes it out',area())
