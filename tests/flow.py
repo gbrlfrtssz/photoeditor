@@ -1,3 +1,4 @@
+import sys;sys.path.insert(0,'/home/claude/web-app/tests');import ui as U
 import http.server,threading,functools
 from playwright.sync_api import sync_playwright
 class H(http.server.SimpleHTTPRequestHandler):
@@ -20,7 +21,7 @@ with sync_playwright() as p:
   br=p.chromium.launch();c=br.new_context(viewport={'width':1440,'height':900});pg=c.new_page();errs=[]
   pg.on('console',lambda m:errs.append(m.text) if m.type in('error',) else None);pg.on('pageerror',lambda e:errs.append(str(e)))
   pg.add_init_script(MOCK);pg.goto('http://127.0.0.1:8777/');pg.wait_for_timeout(500);pg.screenshot(path='/tmp/w0.png')
-  pg.set_input_files('input[type=file]','/tmp/in.jpg');pg.get_by_text('Editing opportunities').wait_for();pg.screenshot(path='/tmp/w1.png')
+  pg.set_input_files('input[type=file]','/tmp/in.jpg');U.analysis(pg);pg.screenshot(path='/tmp/w1.png')
   pg.get_by_role('button',name='Find references').click();pg.get_by_text('[Unsplash results: hazy').wait_for()
   pg.get_by_role('button',name='faded film travel').click();pg.get_by_text('[Unsplash results: faded').wait_for()
   pg.screenshot(path='/tmp/w2.png')
@@ -29,17 +30,17 @@ with sync_playwright() as p:
   pg.evaluate("()=>{const d=new DataTransfer();d.setData('text/plain','https://x.y');document.activeElement.dispatchEvent(new ClipboardEvent('paste',{clipboardData:d,bubbles:true,cancelable:true}))}");pg.get_by_text('only a link to x.y').wait_for()
   b=open('/tmp/ph/coffee.jpg','rb').read()
   pg.evaluate("a=>{const d=new DataTransfer();d.items.add(new File([new Uint8Array(a)],'image.png',{type:'image/jpeg'}));document.activeElement.dispatchEvent(new ClipboardEvent('paste',{clipboardData:d,bubbles:true,cancelable:true}))}",list(b))
-  pg.get_by_text('Reference A',exact=True).wait_for();pg.get_by_text('What changed on your photo').wait_for();pg.wait_for_timeout(1500);print('auto edit',pg.locator('img[alt=After]').get_attribute('src')!=pg.locator('img[alt=Before]').get_attribute('src'))
-  pg.get_by_role('button',name='Visual references').click();pg.set_input_files('input[aria-label="Choose reference photos"]',['/tmp/ph/rocket.jpg','/tmp/ph/chelsea.jpg'])
-  pg.get_by_role('button',name='See the edit').nth(2).wait_for();pg.get_by_role('button',name='See the edit').nth(1).click();pg.get_by_text('Reference C',exact=True).wait_for();pg.wait_for_timeout(1500);pg.screenshot(path='/tmp/w3.png')
-  pg.get_by_role('button',name='Side by side').click();pg.locator('#about').fill('Ana');pg.get_by_role('button',name='Check').click();pg.get_by_text('Sample Pack').wait_for();pg.locator('[role=tabpanel]').evaluate('e=>e.scrollTop=600');pg.wait_for_timeout(500);pg.screenshot(path='/tmp/w4.png')
-  pg.get_by_role('button',name='Before / After').click();pg.get_by_role('tab',name='Adjust').click()
-  a=pg.locator('img[alt=After]').get_attribute('src');s=pg.get_by_role('slider',name='Exposure');s.focus();[pg.keyboard.press('ArrowRight') for _ in range(8)];pg.wait_for_timeout(2500);assert pg.locator('img[alt=After]').get_attribute('src')!=a
+  pg.get_by_role('button',name='Warm faded film').wait_for();U.reference(pg);pg.get_by_text('What changed on your photo').wait_for();U.view(pg,'compare');pg.wait_for_timeout(1500);print('auto edit',pg.locator('img[alt=After]').get_attribute('src')!=pg.locator('img[alt=Before]').get_attribute('src'))
+  U.refs(pg);pg.set_input_files('input[aria-label="Choose reference photos"]',['/tmp/ph/rocket.jpg','/tmp/ph/chelsea.jpg'])
+  pg.get_by_role('button',name='See the edit').nth(2).wait_for();pg.get_by_role('button',name='See the edit').nth(1).click();U.reference(pg);print('references',pg.locator('.strip[aria-label="Visual references"] img').count());pg.wait_for_timeout(1500);pg.screenshot(path='/tmp/w3.png')
+  U.view(pg,'side');pg.locator('#about').fill('Ana');pg.get_by_role('button',name='Check').click();pg.get_by_text('Sample Pack').wait_for();pg.locator('.side .in').evaluate('e=>e.scrollTop=600');pg.wait_for_timeout(500);pg.screenshot(path='/tmp/w4.png')
+  U.view(pg,'compare');U.adjust(pg)
+  a=pg.locator('img[alt=After]').get_attribute('src');s=pg.get_by_role('slider',name='Exposure',exact=True);s.focus();[pg.keyboard.press('ArrowRight') for _ in range(8)];pg.wait_for_timeout(2500);assert pg.locator('img[alt=After]').get_attribute('src')!=a
   pg.get_by_role('button',name='Export',exact=True).click();pg.get_by_role('button',name='Export JPG').click();pg.get_by_text('Saved in_').wait_for(timeout=60000)
   n,d=pg.evaluate('saved');o=Image.open(io.BytesIO(bytes(d)));print(n,o.size,dict(o.getexif()).get(0x0110),o.getexif()[0x0112],'diff',np.abs(np.asarray(o).astype(int)-np.asarray(im)[:o.size[1],:o.size[0]]).mean() if o.size==im.size else 'size')
   print([ (x[0][:20],x[1]) for x in pg.evaluate('calls')])
-  pg.evaluate("window.fail='not_granted'");pg.get_by_role('button',name='Visual references').click();pg.get_by_role('button',name='Remove').nth(1).click()
-  pg.set_input_files('input[aria-label="Choose reference photos"]','/tmp/ph/flower.jpg');pg.get_by_text('was not allowed').wait_for();print('fallback ok',pg.get_by_text('closer to the reference').count())
+  pg.evaluate("window.fail='not_granted'");U.refs(pg);pg.locator('.layer').get_by_role('button',name='Remove').nth(1).click()
+  pg.set_input_files('input[aria-label="Choose reference photos"]','/tmp/ph/flower.jpg');U.reference(pg);pg.get_by_text('was not allowed').wait_for();print('fallback ok',pg.get_by_text('closer to the reference').count())
   pg.set_viewport_size({'width':390,'height':844});pg.wait_for_timeout(400);print('w',pg.evaluate('document.documentElement.scrollWidth'));print(errs)
 from PIL import Image
 S=Image.new('RGB',(2880,1800))

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { run } from './engineClient'
 import { engine } from './thumbs'
+import { calm } from './pencil'
 import type { Config, Photo, Reference } from './types'
 
 export type View = 'compare' | 'original' | 'edited' | 'side'
@@ -48,7 +49,19 @@ export function useEdited(photo: Photo | null, config: Config, untouched: boolea
   return { edited: !untouched && out && out.id === photo?.id ? out.url : original, original, error }
 }
 
-const Tag = ({ children, right }: { children: ReactNode; right?: boolean }) => <span className={`narrow pointer-events-none absolute top-2 z-10 rounded-[3px] bg-black/65 px-1.5 py-0.5 text-white ${right ? 'right-2' : 'left-2'}`}>{children}</span>
+/** The edited photo. When another look is chosen, the new one sweeps across the one before. */
+function Sweep({ src, look, photo }: { src: string; look: string; photo: string }) {
+  const img = useRef<HTMLImageElement>(null), old = useRef<HTMLCanvasElement>(null), has = useRef({ look: '', photo: '' })
+  const loaded = () => {
+    const i = img.current!, c = old.current!, was = has.current, x = c.getContext('2d')!
+    const keep = () => { c.getAnimations().forEach((a) => a.cancel()); c.style.visibility = 'hidden'; if (!i.isConnected || !i.naturalWidth) return; c.width = Math.min(1100, i.naturalWidth); c.height = Math.round((c.width * i.naturalHeight) / i.naturalWidth); x.drawImage(i, 0, 0, c.width, c.height) }
+    has.current = { look, photo }
+    if (was.photo === photo && was.look !== look && !calm()) { c.style.visibility = 'visible'; c.animate([{ clipPath: 'inset(0 0 0 0)' }, { clipPath: 'inset(0 0 0 100%)' }], { duration: 620, easing: 'cubic-bezier(.45,0,.55,1)', fill: 'forwards' }).finished.then(keep, () => {}) } else if (!c.getAnimations().length) keep()
+  }
+  return <><img ref={img} src={src} alt="Edited" className="size-full object-contain" draggable={false} onLoad={loaded} /><canvas ref={old} width={1} height={1} className="pointer-events-none invisible absolute inset-0 size-full" aria-hidden /></>
+}
+
+const Tag = ({ children, right }: { children: ReactNode; right?: boolean }) => <span className={`narrow pointer-events-none absolute top-3 z-10 rounded-full bg-[#131313]/85 px-3 py-1 font-medium text-white ${right ? 'right-3' : 'left-3'}`}>{children}</span>
 
 /** The picture box has the exact size and place of the photo on screen, also when zoomed, so pointer positions inside it stay true. */
 const Frame = ({ src, label, ratio, zoom, children, tags }: { src?: string; label: string; ratio: number; zoom: Zoom; children?: ReactNode; tags?: ReactNode }) => (
@@ -73,14 +86,14 @@ function Compare({ before, after, at, zoom, onMove }: { before: string; after: s
       <img src={before} alt="Before" className="absolute inset-0 size-full" draggable={false} />
       <img src={after} alt="After" className="absolute inset-0 size-full" style={{ clipPath: `inset(0 0 0 ${p * 100}%)` }} draggable={false} />
       <div data-divider role="slider" tabIndex={0} aria-label="Before and after divider" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(at * 100)} onKeyDown={key} className="absolute inset-y-0 z-10 w-7 -translate-x-1/2 cursor-ew-resize focus-visible:outline-offset-[-4px]" style={{ left: `${p * 100}%` }}>
-        <span className="absolute inset-y-0 left-1/2 w-px bg-white shadow-[0_0_0_1px_rgb(0_0_0/0.35)]" />
-        <span className="absolute top-1/2 left-1/2 h-9 w-[7px] -translate-1/2 rounded-[2px] bg-white shadow-[0_0_0_1px_rgb(0_0_0/0.45)]" />
+        <span className="absolute inset-y-0 left-1/2 w-0.5 -translate-x-1/2 bg-white" />
+        <span className="absolute top-1/2 left-1/2 h-10 w-5 -translate-1/2 rounded-[9px] bg-white" />
       </div>
     </div>
   )
 }
 
-export default function Stage({ photo, reference, referenceSrc, view, original, edited, layer, zoom, onZoom, hand, toast }: { photo: Photo; reference: Reference | null; referenceSrc: string; view: View; original: string; edited: string; layer?: ReactNode; zoom: Zoom; onZoom: (z: Zoom) => void; hand: boolean; toast: { n: number; text: string } | null }) {
+export default function Stage({ photo, reference, referenceSrc, view, original, edited, layer, zoom, onZoom, hand, toast, look }: { look: string; photo: Photo; reference: Reference | null; referenceSrc: string; view: View; original: string; edited: string; layer?: ReactNode; zoom: Zoom; onZoom: (z: Zoom) => void; hand: boolean; toast: { n: number; text: string } | null }) {
   const ratio = photo.width / photo.height
   const [refRatio, setRefRatio] = useState(1.5), [split, setSplit] = useState(0.5)
   const root = useRef<HTMLDivElement>(null), pan = useRef<{ x: number; y: number; from: Zoom; w: number; h: number } | null>(null)
@@ -139,7 +152,8 @@ export default function Stage({ photo, reference, referenceSrc, view, original, 
       </div>
     )
   } else if (view === 'compare') body = <Frame label="Before and after" ratio={ratio} zoom={zoom} tags={<><Tag>Before</Tag><Tag right>After</Tag></>}><Compare before={original} after={edited} at={split} zoom={zoom} onMove={setSplit} /></Frame>
-  else body = <Frame src={view === 'original' ? original : edited} label={view === 'original' ? 'Original' : 'Edited'} ratio={ratio} zoom={zoom} />
+  else if (view === 'original') body = <Frame src={original} label="Original" ratio={ratio} zoom={zoom} />
+  else body = <Frame label="Edited" ratio={ratio} zoom={zoom} tags={<></>}><Sweep src={edited} look={look} photo={photo.id} /></Frame>
 
   return (
     <div ref={root} id="stage" className={`relative size-full touch-none ${zoom.z > 1 && (!layer || hand) ? (pan.current ? 'cursor-grabbing' : 'cursor-grab') : ''}`} {...track}
@@ -148,7 +162,7 @@ export default function Stage({ photo, reference, referenceSrc, view, original, 
       onDoubleClick={(e) => { if (layer && !hand) return; if (zoom.z > 1) onZoom(FIT); else zoomAt(frameAt(e.target), 2.5, e.clientX, e.clientY, zoom) }}>
       {body}
       {hand && layer && <div className="absolute inset-0 z-20" />}
-      {toast && <p key={toast.n} role="status" className="toast pointer-events-none absolute bottom-3 left-1/2 z-20 -translate-x-1/2 rounded-[5px] bg-black/75 px-3 py-1.5 whitespace-nowrap text-white">{toast.text}</p>}
+      {toast && <p key={toast.n} role="status" className="toast pointer-events-none absolute top-5 left-1/2 z-20 max-w-[94%] -translate-x-1/2 truncate rounded-full bg-[#131313]/90 px-4 py-2 font-medium whitespace-nowrap text-white">{toast.text}</p>}
     </div>
   )
 }

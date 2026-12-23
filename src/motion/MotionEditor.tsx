@@ -1,17 +1,25 @@
-import { useCallback, useEffect, useRef, useState, type DragEvent, type PointerEvent as PE } from 'react'
-import { Slider } from '../Adjust'
-import { Segments } from '../chrome'
+import { useCallback, useEffect, useRef, useState, type DragEvent, type PointerEvent as PE, type ReactNode } from 'react'
+import { Art, frameArt, moveArt } from '../art'
+import { Head, Tabs } from '../chrome'
+import Dial, { Names, type Knob } from '../Dial'
+import { useStrip } from '../Looks'
+import { Mark, nudge } from '../pencil'
+import Roll, { type Shot } from '../Roll'
 import { downloadsReady, sampleReady } from '../claude'
-import { Busy, Notice, Section } from '../ui'
+import { Busy, Notice } from '../ui'
 import { clamp, Stage } from './engine'
 import { bake, cameraAt, fitOf, hasPlants, MOVES, open3d, paint, plants, START, suggest, type Job, type Scene, type Settings } from './session'
 
-const SHAPES: [string, string][] = [['original', 'Original'], ['0.8', '4:5'], ['0.5625', '9:16'], ['1', '1:1']]
+const SHAPES: [string, string][] = [['original', 'Original'], ['0.5625', '9:16, reel'], ['0.8', '4:5'], ['1', '1:1']]
+type Tab = 'Camera' | 'Movement' | 'Wind' | 'Frame'
+const TABS: Tab[] = ['Camera', 'Movement', 'Wind', 'Frame'], hundred = { min: 0, max: 100 }
+const KNOBS: Knob[] = [{ key: 'distance', label: 'Distance', ...hundred, reset: 50 }, { key: 'secs', label: 'Length', min: 1, max: 3, reset: 3, unit: 0.05, big: 10, snap: 0.5, suffix: ' s' }, { key: 'walk', label: 'Walking sway', ...hundred, reset: 30 }, { key: 'relief', label: 'Depth', ...hundred, reset: 100 }]
+const WIND: Knob = { key: 'wind', label: 'Wind strength', ...hundred }, BRUSH: Knob = { key: 'brush', label: 'Brush size', min: 3, max: 40, reset: 12 }
 /** One photo, filmed. The photo stays open while other workspaces are in use. */
-export default function MotionEditor({ shown, job, openPhoto, onReel }: { shown: boolean; job: Job | null; openPhoto: (() => Promise<File>) | null; onReel: (f: File, shot?: string) => void }) {
+export default function MotionEditor({ spaces, keysButton, shots, current, fileOf, onAdd, shown, job, openPhoto, onReel }: { spaces: ReactNode; keysButton: ReactNode; shots: Shot[]; current: string; fileOf: (id: string) => Promise<File>; onAdd: () => void; shown: boolean; job: Job | null; openPhoto: (() => Promise<File>) | null; onReel: (f: File, shot?: string) => void }) {
   const [scene, setScene] = useState<Scene | null>(null), [s, setS] = useState<Settings>(START), [name, setName] = useState(''), [shot, setShot] = useState<string>()
   const [busy, setBusy] = useState(''), [part, setPart] = useState<number | null>(null), [error, setError] = useState(''), [why, setWhy] = useState(''), [over, setOver] = useState(false)
-  const [tool, setTool] = useState<'' | 'brush' | 'erase'>(''), [brush, setBrush] = useState(12), [showDepth, setShowDepth] = useState(false)
+  const [tool, setTool] = useState<'' | 'brush' | 'erase'>(''), [tab, setTab] = useState<Tab>('Camera'), [knob, setKnob] = useState('distance'), [sizing, setSizing] = useState(false), [mine, setMine] = useState(''), [brush, setBrush] = useState(12), [showDepth, setShowDepth] = useState(false)
   const canvas = useRef<HTMLCanvasElement>(null), box = useRef<HTMLDivElement>(null), ring = useRef<HTMLDivElement>(null), input = useRef<HTMLInputElement>(null), stage = useRef<Stage | null>(null), mask = useRef<Float32Array>(new Float32Array(1)), began = useRef(0), touched = useRef(false), turn = useRef(0), stop = useRef<AbortController | null>(null)
   const fit = scene && fitOf(scene, s), live = useRef({ scene, s, fit, tool, showDepth, part }); live.current = { scene, s, fit, tool, showDepth, part }
   const set = (o: Partial<Settings>, again = false) => { touched.current = true; setS((x) => ({ ...x, ...o })); if (again) began.current = performance.now() }
@@ -19,7 +27,7 @@ export default function MotionEditor({ shown, job, openPhoto, onReel }: { shown:
 
   const open = useCallback(async (file: Blob, title: string, o: Partial<Settings> = {}, forShot?: string) => {
     const id = ++turn.current
-    setError(''); setWhy(''); setBusy('Opening the photo…'); setTool('')
+    setError(''); setWhy(''); setBusy('Opening the photo…'); setTool(''); setMine('')
     try {
       const next = await open3d(file, (t) => id === turn.current && setBusy(t))
       if (id !== turn.current) { next.photo.close(); return }
@@ -52,7 +60,7 @@ export default function MotionEditor({ shown, job, openPhoto, onReel }: { shown:
     const go = () => {
       const { scene, s, fit, tool, showDepth, part } = live.current, c = canvas.current, b = box.current
       if (scene && fit && c && b && stage.current && part === null && !document.hidden) {
-        const h = Math.min((b.clientWidth - 24) / fit.aspect, b.clientHeight - 24), w = h * fit.aspect, W = Math.max(2, Math.round(Math.min(1920, w * Math.min(2, devicePixelRatio || 1)))), H = Math.max(2, Math.round(W / fit.aspect))
+        const h = Math.min(b.clientWidth / fit.aspect, b.clientHeight), w = h * fit.aspect, W = Math.max(2, Math.round(Math.min(1920, w * Math.min(2, devicePixelRatio || 1)))), H = Math.max(2, Math.round(W / fit.aspect))
         if (c.width !== W || c.height !== H) { c.width = W; c.height = H }
         c.style.width = `${w}px`; c.style.height = `${h}px`
         paint(stage.current, scene, s, fit, tool ? s.secs / 2 : now(), { showDepth, showMask: !!tool })
@@ -101,55 +109,51 @@ export default function MotionEditor({ shown, job, openPhoto, onReel }: { shown:
     try { const f = await bake(scene, s, mask.current, setPart, stop.current.signal); await then(f) } catch (e) { const x = e as { name?: string; code?: string; message: string }; if (x.name !== 'AbortError' && x.code !== 'declined') setError(x.code ? 'The video could not be saved. Try again.' : x.message) } finally { setPart(null); began.current = performance.now() }
   }
   const save = () => film(async (f) => { const d = await downloadsReady; if (!d) throw new Error('This view cannot save files. Open the page on claude.ai in a browser.'); await d.save({ filename: `${name || 'photo'}-motion.mp4`, data: f }) })
-  const mine = async () => { if (openPhoto) { setBusy('Getting your photo…'); try { const f = await openPhoto(); open(f, f.name) } catch (e) { setBusy(''); setError((e as Error).message) } } }
-  const wait = !!busy || part !== null
+  const load = async (id: string) => { const n = ++turn.current; setBusy('Getting your photo…'); setError(''); setMine(id); try { const f = await fileOf(id); if (n !== turn.current) return; const go = open(f, f.name); setMine(id); await go } catch (e) { if (n === turn.current) { setBusy(''); setError((e as Error).message) } } }
+  // The photo that is open in Photo is the one people come here to move, so it starts by itself.
+  useEffect(() => { if (shown && !job && !scene && !busy && openPhoto && current) load(current) }, [shown])
+  useEffect(() => { if (shown) nudge() })
+  const wait = !!busy || part !== null, k = KNOBS.find((x) => x.key === knob)!, moves = useStrip(tab + s.move)
+  const paintWith = (t: 'brush' | 'erase') => { const on = tool === t ? '' : t; setTool(on); setSizing(!!on); if (on && !s.wind) set({ wind: 40 }) }
   return (
-    <main hidden={!shown} className={shown ? 'relative flex min-h-0 flex-1 flex-col max-lg:overflow-y-auto' : ''} onDragOver={(e: DragEvent) => { e.preventDefault(); e.stopPropagation(); setOver(true) }} onDragLeave={(e: DragEvent) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(false) }} onDrop={(e: DragEvent) => { e.preventDefault(); e.stopPropagation(); setOver(false); take(e.dataTransfer.files) }}>
+    <main hidden={!shown} className="edit" data-roll={shots.length > 0} aria-label="Motion" onDragOver={(e: DragEvent) => { e.preventDefault(); e.stopPropagation(); setOver(true) }} onDragLeave={(e: DragEvent) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(false) }} onDrop={(e: DragEvent) => { e.preventDefault(); e.stopPropagation(); setOver(false); take(e.dataTransfer.files) }}>
       <input ref={input} type="file" className="hidden" accept=".raf,.RAF,image/jpeg,image/png,image/webp" aria-label="Choose a photo to animate" onChange={(e) => { take(e.target.files); e.target.value = '' }} />
-      <header className="flex h-11 shrink-0 items-center gap-2 border-b border-line bg-raven px-3">
-        <h1 className="font-semibold">Motion</h1><p className="min-w-0 flex-1 truncate text-dim">{name}</p>
-        <button className="btn" disabled={!scene || wait} onClick={save}>Export MP4</button>
-        <button className="btn-main" disabled={!scene || wait} onClick={() => film((f) => onReel(new File([f], `${name || 'photo'} in motion.mp4`, { type: 'video/mp4' }), shot))}>{shot ? 'Use in the reel' : 'Add to the reel'}</button>
-      </header>
-      <div className="flex min-h-0 flex-1 flex-col max-lg:flex-none lg:grid lg:grid-cols-[minmax(0,1fr)_364px]">
-        <div ref={box} className="relative grid min-h-0 place-items-center overflow-hidden bg-stage max-lg:h-[min(60vh,520px)]">
-          <canvas ref={canvas} aria-label="The moving photo" className={`touch-none ${scene ? '' : 'hidden'} ${tool ? 'cursor-none' : cropped ? 'cursor-grab' : ''}`} {...hand} />
+      <Head spaces={spaces} left={<p className="name">{name}</p>}>
+        {keysButton}<button className="btn-main ml-1.5" aria-label="Export MP4" disabled={!scene || wait} onClick={save}>Export</button>
+      </Head>
+      {shots.length > 0 && <Roll shots={shots} open={mine} opening="" onOpen={(id) => { if (!wait) load(id) }} onAdd={onAdd} />}
+      <div className="stage">
+        <div ref={box} className="relative grid size-full place-items-center overflow-hidden">
+          <canvas ref={canvas} aria-label="The moving photo" className={`touch-none transition-opacity ${scene ? '' : 'hidden'} ${busy ? 'opacity-40' : ''} ${tool ? 'cursor-none' : cropped ? 'cursor-grab' : ''}`} {...hand} />
           <div ref={ring} className="pointer-events-none absolute hidden -translate-1/2 rounded-full border-2 border-white mix-blend-difference" />
-          {!scene && !busy && <div className="max-w-md p-6 text-center"><h2 className="text-xl font-semibold">Make a photo move</h2><p className="mt-1 text-dim">The page works out how deep the scene is and walks a camera through it, for up to 3 seconds. The first photo takes longer, while the depth model loads (40 MB).</p>
-            <div className="mt-4 flex flex-wrap justify-center gap-2">{openPhoto && <button className="btn-main" onClick={mine}>Use the photo from the Photo tab</button>}<button className={openPhoto ? 'btn' : 'btn-main'} onClick={() => input.current?.click()}>Open a photo</button></div>{error && <div className="mt-4 text-left"><Notice bad>{error}</Notice></div>}</div>}
-          {(busy || part !== null) && <div className="absolute inset-x-0 bottom-0 bg-raven/90 px-4 py-3">{part === null ? <Busy>{busy}</Busy> : <div role="status"><div className="h-1 bg-line"><div className="h-full bg-powder" style={{ width: `${part * 100}%` }} /></div><p className="mt-2 flex justify-between"><span className="num text-dim">Filming, {Math.round(part * 100)}%</span><button className="link" onClick={() => stop.current?.abort()}>Stop</button></p></div>}</div>}
+          {!scene && busy && mine && <img src={shots.find((x) => x.id === mine)?.url} alt="" className="size-full animate-pulse object-contain opacity-60" />}
+          {!scene && !busy && <div className="max-w-lg p-4 text-center"><h2 className="text-4xl font-medium tracking-tight sm:text-5xl">Make a photo move</h2><p className="mt-3 text-dim">The page works out how deep the scene is and walks a camera through it, for up to 3 seconds. The first photo takes longer, while the depth model loads (40 MB).</p>
+            <div className="mt-5 flex flex-wrap justify-center gap-2"><button className="btn-main !px-6 !py-3" onClick={() => input.current?.click()}>Open a photo</button></div></div>}
         </div>
-        <aside className="min-h-0 overflow-y-auto border-line bg-panel p-4 max-lg:border-t lg:border-l" aria-label="Movement">
-          {scene && error && <div className="mb-4"><Notice bad>{error}</Notice></div>}
-          <Section title="Camera">
-            <div role="radiogroup" aria-label="Camera" className="grid grid-cols-3 gap-1.5">{MOVES.map(([k, n, d]) => <button key={k} role="radio" aria-checked={s.move === k} disabled={!scene} onClick={() => set({ move: k }, true)} className={`grid justify-items-center gap-1 rounded-[5px] border px-1 py-2.5 leading-tight disabled:opacity-45 ${s.move === k ? 'border-powder bg-raised text-powder' : 'border-transparent bg-raised hover:bg-[#383838]'}`}><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={d} /></svg>{n}</button>)}</div>
-            {scene && !scene.filled && <p className="mt-2 text-dim">The model that paints the background could not run here, so the edges behind near things are softer.</p>}
-            {why && <p className="mt-2 text-dim">{why}</p>}
-            <div className="mt-3">
-              <Slider label="Distance" value={s.distance} min={0} max={100} reset={50} onChange={(distance) => set({ distance })} />
-              <Slider label="Length, s" value={s.secs} min={1} max={3} step={0.5} reset={3} onChange={(secs) => set({ secs }, true)} />
-              <Slider label="Walking sway" value={s.walk} min={0} max={100} reset={30} onChange={(walk) => set({ walk })} />
-              <Slider label="Depth" value={s.relief} min={0} max={100} reset={100} onChange={(relief) => set({ relief })} />
-            </div>
-            <p className="mt-1 text-dim">Click the photo to choose what stays still.</p>
-          </Section>
-          <Section title="Wind">
-            <Slider label="Strength" value={s.wind} min={0} max={100} reset={0} onChange={(wind) => set({ wind })} />
-            <div className="mt-2 flex flex-wrap gap-2">{(['brush', 'erase'] as const).map((t) => <button key={t} aria-pressed={tool === t} disabled={!scene} className={tool === t ? 'btn-main' : 'btn'} onClick={() => { const on = tool === t ? '' : t; setTool(on); if (on && !s.wind) set({ wind: 40 }) }}>{t === 'brush' ? 'Paint' : 'Erase'}</button>)}
-              <button className="btn" disabled={!scene} onClick={() => { const m = plants(scene!); if (!hasPlants(m)) return setError('No green leaves or grass found. Paint the part that should move.'); setError(''); mask.current = m; newMask(); if (!s.wind) set({ wind: 35 }) }}>Find plants</button>
-              <button className="btn" disabled={!scene} onClick={() => { mask.current.fill(0); newMask() }}>Clear</button></div>
-            {tool && <div className="mt-2"><Slider label="Brush" value={brush} min={3} max={40} reset={12} onChange={setBrush} /></div>}
-            <p className="mt-2 text-dim">Only the painted part moves. Use it on flowers, leaves, grass or fabric.</p>
-          </Section>
-          <Section title="Frame">
-            <Segments label="Frame" value={String(s.shape)} options={SHAPES} onChange={(v) => set({ shape: v === 'original' ? v : Number(v), pan: [0, 0], centre: null, tight: 1 })} className="-ml-2" />
-            {cropped && <p className="mt-2 text-dim">Drag the photo to choose the crop.</p>}
-            <label className="mt-3 flex items-center gap-2"><input type="checkbox" className="accent-powder" checked={showDepth} onChange={(e) => setShowDepth(e.target.checked)} />Show the depth</label>
-          </Section>
-          <Section title="Photo"><div className="flex flex-wrap gap-2">{openPhoto && <button className="btn" disabled={wait} onClick={mine}>Use the Photo tab again</button>}<button className="btn" disabled={wait} onClick={() => input.current?.click()}>Open another</button></div><p className="mt-3 text-dim">Depth by Depth Anything V2 Small, background by MI-GAN.</p></Section>
-        </aside>
+        <div className="alerts">
+          {error && <div><Notice bad>{error}</Notice></div>}
+          {busy ? <div className="w-72"><Busy>{busy}</Busy></div> : part !== null ? <div className="w-72" role="status"><div className="mt-1 h-0.5 bg-line"><div className="h-full bg-powder" style={{ width: `${part * 100}%` }} /></div><p className="mt-2 flex justify-between"><span className="num text-dim">Filming, {Math.round(part * 100)}%</span><button className="link" onClick={() => stop.current?.abort()}>Stop</button></p></div>
+            : tab === 'Camera' && why ? <p className="text-dim">{why}</p> : null}
+          {scene && !scene.filled && <p className="text-dim">The model that paints the background could not run here, so the edges behind near things are softer.</p>}
+        </div>
       </div>
-      {over && <div className="pointer-events-none fixed inset-0 z-50 grid place-items-center bg-black/60"><p className="rounded-lg border border-powder bg-panel px-6 py-4 text-lg font-semibold">Drop the photo to animate it</p></div>}
+      <section className="dock" aria-label="Movement">
+        <div className="panel" role="tabpanel" aria-label={tab} inert={!scene}>
+          {tab === 'Camera' && <div ref={moves} className="strip" role="radiogroup" aria-label="Camera">{MOVES.map(([m, n]) => <button key={m} role="radio" aria-checked={s.move === m} disabled={!scene} onClick={() => set({ move: m }, true)}><span className="pic"><Art draw={moveArt(m)} />{s.move === m && scene && <Mark />}</span><span className="cap">{n}</span></button>)}</div>}
+          {tab === 'Movement' && <><Names list={KNOBS.map((x) => [x.key, x.label])} now={knob} moved={(x) => s[x as 'walk'] !== KNOBS.find((y) => y.key === x)!.reset} onPick={setKnob} /><Dial knob={k} value={s[knob as 'walk']} onChange={(v) => set({ [knob]: v }, knob === 'secs')} /></>}
+          {tab === 'Wind' && <><div className="names">
+            <button aria-pressed={!sizing} onClick={() => setSizing(false)}>Strength</button>{tool && <button aria-pressed={sizing} onClick={() => setSizing(true)}>Brush size</button>}<hr />
+            <button aria-pressed={tool === 'brush'} title="Paint the part that should move, such as flowers, leaves, grass or fabric" onClick={() => paintWith('brush')}>Paint</button><button aria-pressed={tool === 'erase'} onClick={() => paintWith('erase')}>Erase</button>
+            <button onClick={() => { const m = plants(scene!); if (!hasPlants(m)) return setError('No green leaves or grass found. Paint the part that should move.'); setError(''); mask.current = m; newMask(); if (!s.wind) set({ wind: 35 }) }}>Find plants</button><button onClick={() => { mask.current.fill(0); newMask() }}>Clear</button></div>
+            {sizing && tool ? <Dial knob={BRUSH} value={brush} onChange={setBrush} /> : <Dial knob={WIND} value={s.wind} onChange={(wind) => set({ wind })} />}</>}
+          {tab === 'Frame' && <div ref={moves} className="strip" role="radiogroup" aria-label="Frame">{SHAPES.map(([v, n]) => <button key={v} role="radio" aria-checked={String(s.shape) === v} onClick={() => set({ shape: v === 'original' ? v : Number(v), pan: [0, 0], centre: null, tight: 1 })}><span className="pic"><Art draw={frameArt(v === 'original' ? (scene ? scene.photo.width / scene.photo.height : 1.5) : Number(v))} />{String(s.shape) === v && <Mark />}</span><span className="cap">{n}</span></button>)}
+            <div className="ml-4 grid flex-none content-center gap-2 self-start pt-2"><label className="flex items-center gap-2 font-medium"><input type="checkbox" className="accent-powder" checked={showDepth} onChange={(e) => setShowDepth(e.target.checked)} />Show the depth</label><p className="narrow w-52 text-dim">{cropped ? 'Drag the photo to choose the crop.' : 'Click the photo to choose what stays still.'} Depth by Depth Anything V2 Small, background by MI-GAN.</p></div></div>}
+        </div>
+        <Tabs label="Movement" tabs={TABS.map((t) => [t, t])} now={tab} onGo={(t) => { setTab(t); if (t !== 'Wind') setTool('') }}
+          start={<button className="lit" disabled={!scene || wait} onClick={() => film((f) => onReel(new File([f], `${name || 'photo'} in motion.mp4`, { type: 'video/mp4' }), shot))}>{shot ? 'Use in the reel' : 'Add to the reel'}</button>}
+          end={<button disabled={wait} onClick={() => input.current?.click()}>Open another</button>} />
+      </section>
+      {over && <div className="pointer-events-none fixed inset-0 z-50 grid place-items-center bg-black/60"><p className="rounded-full bg-powder px-8 py-4 text-2xl font-medium text-raven">Drop the photo to move it</p></div>}
     </main>
   )
 }

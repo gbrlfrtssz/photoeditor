@@ -6,6 +6,7 @@ Two pages that run as Claude artifacts. Everything happens in the browser; photo
 
 React, TypeScript and Vite.
 
+- Layout: photos on the left, the picture in the middle, its tools below (looks, references and a lens ring in place of sliders), details on the right. One red pencil mark follows the last choice
 - Photo: RAF developing (LibRaw), film recipes, reference looks, scopes, JPG and PNG export
 - Several photos at once (up to 40): each keeps its own edit, references and undo steps; one look can be copied to all or to a selection; all export in one ZIP
 - Masks: click an object to select it, a brush that selects whole objects, lasso, gradients and ranges; editable outline points; masks stack as layers

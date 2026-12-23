@@ -4,6 +4,7 @@ import { run } from './engineClient'
 import { isRaf, rafJpeg, readExif, withExif } from './exif'
 import { developRaf, sizeInExif } from './raw'
 import { refilm } from './RawSwitch'
+import { Mark } from './pencil'
 import { engine } from './thumbs'
 import type { Analysis, Config, Direction } from './types'
 
@@ -48,42 +49,38 @@ function Picture({ shot, config }: { shot: Shot; config?: Config }) {
   return <img src={src.url} alt="" draggable={false} className="size-full object-cover" />
 }
 
-export default function Roll({ shots, open, opening, live, marked, adding, applied, canApply, onOpen, onMark, onRemove, onAdd, onApply, onUndo }: {
-  shots: Shot[]; open: string; opening: string; live?: Config; marked: string[]; adding: { done: number; of: number } | null; applied: number; canApply: boolean
-  onOpen: (id: string) => void; onMark: (ids: string[]) => void; onRemove: (ids: string[]) => void; onAdd: () => void; onApply: () => void; onUndo: () => void
+export default function Roll({ shots, open, opening, live, marked = [], adding, applied = 0, canApply, onOpen, onMark, onRemove, onAdd, onApply, onUndo }: {
+  shots: Shot[]; open: string; opening: string; live?: Config; marked?: string[]; adding?: { done: number; of: number } | null; applied?: number; canApply?: boolean
+  onOpen: (id: string) => void; onMark?: (ids: string[]) => void; onRemove?: (ids: string[]) => void; onAdd: () => void; onApply?: () => void; onUndo?: () => void
 }) {
   const rail = useRef<HTMLUListElement>(null), from = useRef(open)
   useEffect(() => { rail.current?.querySelector('[aria-current=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }) }, [open, shots.length])
-  useEffect(() => {
-    const r = rail.current!, wheel = (e: WheelEvent) => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) { e.preventDefault(); r.scrollLeft += e.deltaY } }
-    r.addEventListener('wheel', wheel, { passive: false })
-    return () => r.removeEventListener('wheel', wheel)
-  }, [])
-  const toggle = (id: string) => { from.current = id; onMark(marked.includes(id) ? marked.filter((x) => x !== id) : [...marked, id]) }
+  const mark = onMark ?? (() => {}), toggle = (id: string) => { from.current = id; mark(marked.includes(id) ? marked.filter((x) => x !== id) : [...marked, id]) }
   const others = marked.length ? marked.filter((x) => x !== open).length : shots.length - 1
   return (
-    <section aria-label="Your photos" className="flex shrink-0 items-center gap-3 border-t border-line bg-raven px-3 py-2 max-sm:flex-col max-sm:items-stretch max-sm:gap-1.5">
-      <ul ref={rail} className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto p-1 [--h:56px] max-sm:[--h:44px]">
+    <section aria-label="Your photos" className="roll">
+      <ul ref={rail}>
         {shots.map((s, i) => {
           const on = marked.includes(s.id), here = s.id === (opening || open)
           return (
-            <li key={s.id} className="group relative h-[var(--h)] shrink-0" style={{ aspectRatio: '3 / 2' }}>
-              <button aria-current={here} aria-label={`Photo ${i + 1}, ${s.name}`} title={s.name} className={`block size-full overflow-hidden rounded-[3px] transition-opacity ${here ? 'outline-2 outline-offset-1 outline-powder' : 'opacity-75 hover:opacity-100'}`}
-                onClick={(e) => { if (e.shiftKey) { const a = shots.findIndex((x) => x.id === from.current), [p, q] = a < i ? [a, i] : [i, a]; onMark([...new Set([...marked, ...shots.slice(Math.max(0, p), q + 1).map((x) => x.id)])]) } else if (e.ctrlKey || e.metaKey) toggle(s.id); else { from.current = s.id; onOpen(s.id) } }}>
-                <Picture shot={s} config={s.id === open ? live : configOf(s.work)} />
+            <li key={s.id} className="group">
+              <button aria-current={here} aria-label={`Photo ${i + 1}, ${s.name}`} title={s.name} className={`block size-full overflow-hidden transition-opacity ${here || on ? '' : 'opacity-60 hover:opacity-100'}`}
+                onClick={(e) => { if (onMark && e.shiftKey) { const a = shots.findIndex((x) => x.id === from.current), [p, q] = a < i ? [a, i] : [i, a]; mark([...new Set([...marked, ...shots.slice(Math.max(0, p), q + 1).map((x) => x.id)])]) } else if (onMark && (e.ctrlKey || e.metaKey)) toggle(s.id); else { from.current = s.id; onOpen(s.id) } }}>
+                <Picture shot={s} config={s.id === open && onApply ? live : configOf(s.work)} />
               </button>
               {opening === s.id && <span className="busy-bar !absolute inset-x-0 bottom-0" />}
-              <input type="checkbox" checked={on} aria-label={`Select ${s.name}`} onChange={() => toggle(s.id)} className={`absolute top-1 left-1 size-4 accent-powder transition-opacity focus-visible:opacity-100 pointer-coarse:opacity-100 ${marked.length ? '' : 'opacity-0 group-hover:opacity-100'}`} />
+              {onMark && shots.length > 1 && <input type="checkbox" checked={on} aria-label={`Select ${s.name}`} onChange={() => toggle(s.id)} className={`absolute top-1 left-1 accent-powder transition-opacity focus-visible:opacity-100 ${marked.length ? '' : 'opacity-0 group-hover:opacity-100'}`} />}
+              {here && <Mark />}
             </li>
           )
         })}
-        <li className="h-[var(--h)] shrink-0"><button onClick={onAdd} className="grid h-full place-items-center rounded-[3px] border border-line px-3 text-dim hover:border-dim hover:text-ink">Add photos</button></li>
       </ul>
-      <div className="flex shrink-0 flex-wrap items-center gap-2" >
-        {adding ? <span role="status" className="num text-dim">Adding {Math.min(adding.done + 1, adding.of)} of {adding.of}…</span>
-          : applied ? <span role="status" className="text-dim">Applied to {applied === 1 ? '1 photo' : `${applied} photos`}. <button className="link" onClick={onUndo}>Undo</button></span> : null}
-        {marked.length > 0 && <><button className="link" onClick={() => onMark([])}>Clear {marked.length} selected</button><button className="link" onClick={() => onRemove(marked)}>Remove</button></>}
-        <button className="btn" disabled={!canApply || !others || !!opening} title="Copies this look and every slider. Masks stay with the photo they were drawn on." onClick={onApply}>{marked.length ? `Apply this look to ${others} selected` : 'Apply this look to all'}</button>
+      <div className="acts">
+        {onApply && shots.length > 1 && (applied ? <span role="status" className="txt">Applied to {applied === 1 ? '1 photo' : `${applied} photos`}. <button className="link" onClick={onUndo}>Undo</button></span>
+          : <button className="txt main" disabled={!canApply || !others || !!opening} title="Copies this look and every slider. Masks stay with the photo they were drawn on." onClick={onApply}>{marked.length ? `Apply look to ${others} selected` : 'Apply look to all'}</button>)}
+        {marked.length > 0 && <><button className="txt" onClick={() => onRemove?.(marked)}>Remove {marked.length} selected</button><button className="txt" onClick={() => mark([])}>Clear selection</button></>}
+        {adding ? <span role="status" className="num txt">Adding {Math.min(adding.done + 1, adding.of)} of {adding.of}…</span> : <button className="txt" onClick={onAdd}>Add photos</button>}
+        {onRemove && !marked.length && <button className="txt" disabled={!!opening} onClick={() => onRemove([open])}>Remove photo</button>}
       </div>
     </section>
   )

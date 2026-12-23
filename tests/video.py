@@ -1,4 +1,5 @@
 # The reel workspace: open files, beat finding, Claude's plan, undo, export. Needs /tmp/v (clip, tracks) and /tmp/ph (photos).
+import sys;sys.path.insert(0,'/home/claude/web-app/tests');import ui as U
 import http.server,threading,functools,sys,time,base64,subprocess,json,os
 from playwright.sync_api import sync_playwright
 import numpy as np
@@ -29,25 +30,25 @@ with sync_playwright() as p:
   pg.set_input_files('input[aria-label="Choose a music file"]','/tmp/v/a.mp3');idle();pg.screenshot(path='/tmp/v/2.png')
   pg.get_by_role('tab',name='Create').click();pg.locator('#reel-technique').click();pg.keyboard.type('1 segundo por foto, sem flash');pg.get_by_role('button',name='Idea').click();pg.locator('#reel-idea').click();pg.keyboard.type('calmo, noite de chuva');pg.get_by_role('button',name='Technique').click();print('box keeps',repr(pg.locator('#reel-technique').input_value()));B('15 s').click();B('Create the reel with Claude').click();idle();pg.wait_for_timeout(600)
   print('sent',pg.evaluate("(p=>[p.includes('1 segundo por foto'),p.includes('noite de chuva')])(asked.at(-1)[0])"))
-  open('/tmp/v/sheet.jpg','wb').write(blob('sheet'));print('header',pg.locator('main header p').inner_text(),'texts',pg.locator('[aria-label^="Text: "]').count())
+  open('/tmp/v/sheet.jpg','wb').write(blob('sheet'));print('header',pg.locator('[data-reel-info]').inner_text(),'texts',pg.locator('[aria-label^="Text: "]').count())
   pg.screenshot(path='/tmp/v/3.png')
   # an AI scene lands before the first shot
   pg.set_input_files('input[aria-label="Add the generated clip"]','/tmp/v/walk.mp4');idle();print('first shot now',pg.locator('[aria-label^="Shot 1,"]').get_attribute('aria-label'),pg.get_by_text('AI clip').count())
   pg.locator('main').focus() if False else pg.mouse.click(640,60);pg.keyboard.press('Control+z');pg.wait_for_timeout(300);print('after undo',pg.locator('[aria-label^="Shot 1,"]').get_attribute('aria-label'))
   # play
-  B('Play').click();pg.wait_for_timeout(2500);a=pg.locator('main .num span').first.inner_text();pg.wait_for_timeout(2000);b=pg.locator('main .num span').first.inner_text();print('playing',a,b);pg.screenshot(path='/tmp/v/4.png');B('Pause').click()
+  B('Play').click();pg.wait_for_timeout(2500);a=pg.locator('[data-clock]').inner_text();pg.wait_for_timeout(2000);b=pg.locator('[data-clock]').inner_text();print('playing',a,b);pg.screenshot(path='/tmp/v/4.png');B('Pause').click()
   # shot edits
   pg.locator('[aria-label^="Shot 2,"]').click();pg.wait_for_timeout(300);B('One beat longer').click();print('longer',pg.locator('[aria-label^="Shot 2,"]').get_attribute('aria-label'));pg.screenshot(path='/tmp/v/5.png')
   bx=pg.locator('[aria-label^="Shot 1,"]').bounding_box();pg.mouse.move(bx['x']+20,bx['y']+20);pg.mouse.down();pg.mouse.move(bx['x']+260,bx['y']+22,steps=8);pg.mouse.up();print('dragged: first is',pg.locator('[aria-label^="Shot 1,"]').get_attribute('aria-label'));pg.keyboard.press('Control+z')
   pg.locator('[aria-label^="Text: This"]').click();pg.wait_for_timeout(400);pg.screenshot(path='/tmp/v/6.png')
-  pg.get_by_role('tab',name='Create').click();t=time.time();pg.get_by_label('Film recipe').select_option('Kodak Gold 200');idle();print('look %.1fs'%(time.time()-t))
+  pg.get_by_role('tab',name='Look',exact=True).click();t=time.time();pg.get_by_label('Film recipe').select_option('Kodak Gold 200');idle();print('look %.1fs'%(time.time()-t))
   # export
   B('Export').click();pg.screenshot(path='/tmp/v/7.png');t=time.time();B('Make the video').click();pg.get_by_text('Saved reel.mp4').wait_for(timeout=400000);print('export %.0fs'%(time.time()-t));open('/tmp/v/reel.mp4','wb').write(blob('saved.data'));pg.screenshot(path='/tmp/v/8.png')
   print(subprocess.run('ffprobe -v error -show_entries stream=codec_name,profile,width,height,r_frame_rate,duration,nb_frames,channels,pix_fmt -of compact /tmp/v/reel.mp4',shell=True,capture_output=True,text=True).stdout)
   # back to the photo and return: nothing lost
-  B('Photo').click();pg.set_input_files('input[aria-label="Choose a photo"]',ph[0]);pg.get_by_role('tab',name='Adjust').wait_for();B('Video').click();print('kept',pg.locator('[aria-label^="Shot "]').count());n=pg.locator('[aria-label^="Shot "]').count()
-  pg.get_by_role('button',name='Add the photo open').click();idle();pg.wait_for_timeout(500);print('from Photo tab',pg.locator('[aria-label^="Shot "]').count()-n)
-  B('Quick cut, without AI').click();idle();print('quick',pg.locator('main header p').inner_text())
+  B('Photo').click();pg.set_input_files('input[aria-label="Choose a photo"]',ph[0]);pg.locator('.head p.name').wait_for(state='attached',timeout=60000);B('Video').click();print('kept',pg.locator('[aria-label^="Shot "]').count());n=pg.locator('[aria-label^="Shot "]').count()
+  pg.get_by_role('tab',name='Create').click();pg.get_by_role('button',name='Add the photo open').click();idle();pg.wait_for_timeout(500);print('from Photo tab',pg.locator('[aria-label^="Shot "]').count()-n)
+  pg.get_by_role('tab',name='Create').click();B('Quick cut, without AI').click();idle();print('quick',pg.locator('[data-reel-info]').inner_text())
   for w,h in((390,844),(1920,1000),(3440,1300)):
     pg.set_viewport_size({'width':w,'height':h});pg.wait_for_timeout(500);print(w,'overflow',pg.evaluate('document.documentElement.scrollWidth'));pg.screenshot(path=f'/tmp/v/w{w}.png')
   print(errs)

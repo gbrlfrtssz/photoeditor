@@ -1,6 +1,7 @@
 """Picking a reference with a real mouse, keyboard and clipboard in a headed Chrome.
 Run: xvfb-run -a -s "-screen 0 1900x950x24" python3 tests/refs.py   (after npx vite build)
 The page is served as a sandboxed frame under the artifact's CSP; the Unsplash panel is a stand-in on another site."""
+import sys;sys.path.insert(0,'/home/claude/web-app/tests');import ui as U
 import ctypes, functools, http.server, os, threading, time
 from playwright.sync_api import sync_playwright
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -58,8 +59,8 @@ with sync_playwright() as p:
   def at(loc, fx=.5, fy=.5): b = loc.bounding_box(); return b['x'] + b['width'] * fx, b['y'] + b['height'] * fy + chrome
   def count(n):
     pg.wait_for_function('n=>document.querySelectorAll("img[alt^=\\"Reference \\"]").length===n', arg=n, timeout=15000)
-  def refs(): pg.get_by_role('button', name='Visual references').click()
-  pg.set_input_files('input[aria-label="Choose a photo"]', '/tmp/DSCF1234.jpg'); pg.get_by_role('button', name='Visual references').wait_for(timeout=20000); refs()
+  def refs(): U.refs(pg)
+  pg.set_input_files('input[aria-label="Choose a photo"]', '/tmp/DSCF1234.jpg'); pg.locator('.head p.name').wait_for(state='attached',timeout=60000); refs()
   pg.locator('iframe').wait_for(); top.wait_for_timeout(1500); shot('1_open')
   pg.get_by_text('Stay here to pick several').click()
   panel = pg.locator('iframe')
@@ -85,7 +86,7 @@ with sync_playwright() as p:
   s.send('Browser.setWindowBounds', {'windowId': s.send('Browser.getWindowForTarget')['windowId'], 'bounds': {'left': 1260, 'top': 0, 'width': 600, 'height': 500}})
   q.goto('http://localhost:8804/panel'); q.wait_for_timeout(800); qx, qy = q.evaluate('[screenX+(outerWidth-innerWidth)/2,screenY+outerHeight-innerHeight]')
   drag((qx + 80, qy + 60), at(tray), lambda: shot('3_over')); count(2); print('4 window drag, JPEG: ok')
-  drag((qx + 280, qy + 60), at(pg.locator('h2', has_text='Visual references'))); count(3); print('  window drag, AVIF, dropped outside the tray: ok')
+  drag((qx + 280, qy + 60), at(pg.locator('h2', has_text='Find references'))); count(3); print('  window drag, AVIF, dropped outside the tray: ok')
   lb = q.locator('a').bounding_box(); drag((qx + lb['x'] + 20, qy + lb['y'] + 8), at(tray)); pg.get_by_text('only a link to pinterest.com').wait_for(timeout=5000); shot('4_link'); print('5 link explained: ok')
   try: pg.wait_for_function('[...document.querySelectorAll("button")].filter(b=>b.textContent=="See the edit").length==3', timeout=30000); print('6 three picks in a row, three edits: ok')
   except Exception as e: print('6 FAILED', e)
@@ -99,10 +100,10 @@ with sync_playwright() as p:
   pg.locator('#ref-search').fill('abc'); pg.locator('#ref-search').focus(); paste("d.setData('text/plain','zzz')"); time.sleep(.3); print('  text paste in the search field left alone:', pg.get_by_text('holds text').count() == 0)
 
   # 8. Default: one photo goes straight to the edit.
-  pg.get_by_text('Stay here to pick several').click(); top.bring_to_front(); click(at(tray)); key('Control_L', 'v'); pg.get_by_role('button', name='Before / After').wait_for(timeout=20000); print('8 without Stay here, the edit opens: ok')
+  pg.get_by_text('Stay here to pick several').click(); top.bring_to_front(); click(at(tray)); key('Control_L', 'v'); pg.get_by_role('button', name='Before and after').wait_for(timeout=20000); print('8 without Stay here, the edit opens: ok')
   refs(); shot('5_done')
   # 9. Phone width.
   m = br.new_context(viewport={'width': 390, 'height': 844}, has_touch=True, is_mobile=True); m.add_init_script(MOCK); q = m.new_page(); q.goto('http://127.0.0.1:8803/')
-  q.set_input_files('input[aria-label="Choose a photo"]', '/tmp/DSCF1234.jpg'); q.get_by_role('button', name='Visual references').click(); q.locator('iframe').wait_for(); q.wait_for_timeout(1000)
+  q.set_input_files('input[aria-label="Choose a photo"]', '/tmp/DSCF1234.jpg'); U.refs(q); q.locator('iframe').wait_for(); q.wait_for_timeout(1000)
   q.locator('#ref-search').scroll_into_view_if_needed(); q.screenshot(path='/tmp/refs_6_phone.png'); print('9 phone width:', q.evaluate('document.documentElement.scrollWidth'))
   print('errors:', errs); br.close()

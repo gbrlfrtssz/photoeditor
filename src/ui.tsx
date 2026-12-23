@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 
 export const Notice = ({ children, onRetry, bad }: { children: ReactNode; onRetry?: () => void; bad?: boolean }) => (
-  <div role={bad ? 'alert' : 'status'} className={`border-l-2 py-1 pl-3 ${bad ? 'border-pop' : 'border-powder'}`}>
+  <div role={bad ? 'alert' : 'status'} className={`border-l-2 py-0.5 pl-3 ${bad ? 'border-pop' : 'border-powder'}`}>
     <p>{children}</p>
     {onRetry && <button className="link mt-1" onClick={onRetry}>Try again</button>}
   </div>
@@ -18,5 +18,5 @@ export const Palette = ({ colours, label }: { colours: string[]; label?: string 
   </div>
 )
 export const Section = ({ title, children }: { title: string; children: ReactNode }) => (
-  <section className="border-t border-line py-4 first:border-0 first:pt-0"><h3 className="mb-2 font-semibold">{title}</h3>{children}</section>
+  <section className="py-3 first:pt-0"><h3 className="mb-2 text-[17px] font-semibold">{title}</h3>{children}</section>
 )

@@ -8,8 +8,8 @@ const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v))
 
 /** Slider background: the hairline track with a powder fill from the resting point to the value, and a tick where it rests. */
 function fader(value: number, min: number, max: number, reset: number) {
-  const at = (v: number) => `calc(2.5px + (100% - 5px) * ${(v - min) / (max - min)})`, a = at(Math.min(value, reset)), b = at(Math.max(value, reset))
-  return `linear-gradient(90deg, #505050 ${a}, var(--color-powder) ${a}, var(--color-powder) ${b}, #505050 ${b})`
+  const at = (v: number) => `calc(7px + (100% - 14px) * ${(v - min) / (max - min)})`, a = at(Math.min(value, reset)), b = at(Math.max(value, reset))
+  return `linear-gradient(90deg, #5a5a5a ${a}, var(--color-powder) ${a}, var(--color-powder) ${b}, #5a5a5a ${b})`
 }
 
 export function Slider({ label, value, min, max, step = 1, reset = 0, track, onChange }: { label: string; value: number; min: number; max: number; step?: number; reset?: number; track?: string; onChange: (v: number) => void }) {
@@ -17,21 +17,20 @@ export function Slider({ label, value, min, max, step = 1, reset = 0, track, onC
   const commit = () => { const v = Number(draft); if (draft !== null && draft.trim() !== '' && Number.isFinite(v)) onChange(clamp(v, min, max)); setDraft(null) }
   const moved = value !== reset, rest = (reset - min) / (max - min)
   return (
-    <div className="grid grid-cols-[6.6rem_1fr_3rem] items-center gap-2" onDoubleClick={() => onChange(reset)} title="Double-click to reset">
+    <div className="grid grid-cols-[1fr_3.6rem] items-center" onDoubleClick={() => onChange(reset)} title="Double-click to reset">
       <span className={moved ? '' : 'text-dim'}>{label}</span>
-      <span className="relative block h-6">
-        {rest > 0 && rest < 1 && <span aria-hidden className="absolute top-1.5 h-3 w-px bg-[#5c5c5c]" style={{ left: `calc(2.5px + (100% - 5px) * ${rest})` }} />}
-        <input type="range" aria-label={label} className={`range absolute inset-0 ${moved ? 'moved' : ''} ${track ? 'tinted' : ''}`} style={{ '--track': track ?? fader(value, min, max, reset) } as object} {...{ min, max, step, value }} onChange={(e) => onChange(Number(e.target.value))} />
-      </span>
-      <input aria-label={`${label} value`} inputMode="decimal" className={`num w-full rounded-[3px] bg-transparent px-1 text-right hover:bg-raised focus:bg-raised ${moved ? 'text-powder' : 'text-dim'}`} value={draft ?? (step < 1 ? value.toFixed(2) : Math.round(value))}
+      <input aria-label={`${label} value`} inputMode="decimal" className={`num w-full rounded-md bg-transparent px-1 text-right hover:bg-raised focus:bg-raised ${moved ? '' : 'text-dim'}`} value={draft ?? (step < 1 ? value.toFixed(2) : Math.round(value))}
         onDoubleClick={(e) => e.stopPropagation()} onFocus={(e) => e.target.select()} onChange={(e) => setDraft(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === 'Enter' && commit()} />
+      <span className="relative col-span-2 block h-6">
+        {rest > 0 && rest < 1 && <span aria-hidden className="absolute top-1.5 h-3 w-px bg-[#6a6a6a]" style={{ left: `calc(7px + (100% - 14px) * ${rest})` }} />}
+        <input type="range" aria-label={label} className={`range absolute inset-0 ${track ? 'tinted' : ''}`} style={{ '--track': track ?? fader(value, min, max, reset) } as object} {...{ min, max, step, value }} onChange={(e) => onChange(Number(e.target.value))} />
+      </span>
     </div>
   )
 }
 
-/** Three trackballs. In a narrow panel each one sits beside its numbers; in a wide panel they stand side by side. */
-function WheelPad({ name, value, onChange }: { name: string; value: Wheel; onChange: (v: Wheel) => void }) {
-  const ref = useRef<HTMLDivElement>(null), title = name[0].toUpperCase() + name.slice(1)
+export function Disk({ name, value, onChange }: { name: string; value: Wheel; onChange: (v: Wheel) => void }) {
+  const ref = useRef<HTMLDivElement>(null)
   const a = (value.hue * Math.PI) / 180, r = value.saturation * 0.41, x = 50 + Math.sin(a) * r, y = 50 - Math.cos(a) * r
   const move = (e: PointerEvent) => {
     if (e.type === 'pointermove' && !e.buttons) return
@@ -44,15 +43,9 @@ function WheelPad({ name, value, onChange }: { name: string; value: Wheel; onCha
     if (d[e.key]) { e.preventDefault(); onChange({ ...value, ...d[e.key] }) }
   }
   const tint = `hsl(${value.hue} 75% 62%)`
-  const row = (n: string, k: 'hue' | 'saturation' | 'luminance', min: number, max: number, track?: string) => (
-    <label className="grid grid-cols-[3.900rem_1fr_1.700rem] items-center gap-2"><span className={`narrow ${value[k] ? '' : 'text-dim'}`}>{n}</span>
-      <input type="range" aria-label={`${name} ${n.toLowerCase()}`} title="Double-click to reset" className={`range ${value[k] ? 'moved' : ''} ${track ? 'tinted' : ''}`} style={{ '--track': track ?? fader(value[k], min, max, 0) } as object} min={min} max={max} value={value[k]} onChange={(e) => onChange({ ...value, [k]: Number(e.target.value) })} onDoubleClick={() => onChange({ ...value, [k]: 0 })} />
-      <span className={`num text-right ${value[k] ? 'text-powder' : 'text-dim'}`}>{Math.round(value[k])}</span></label>
-  )
   return (
-    <div className="grid grid-cols-[132px_1fr] items-center gap-3 @2xl:block">
       <div ref={ref} tabIndex={0} role="slider" aria-label={`${name} colour. Left and right change hue, up and down change strength.`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={value.saturation} aria-valuetext={`hue ${value.hue}, strength ${value.saturation}`}
-        className="relative mx-auto aspect-square w-full max-w-60 cursor-crosshair touch-none rounded-full"
+        className="relative aspect-square w-full cursor-crosshair touch-none rounded-full"
         style={{ background: 'conic-gradient(#d5504d,#cfc34a,#4fb95a,#4bbcbc,#4d6fd6,#c553c0,#d5504d)' }}
         onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); move(e) }} onPointerMove={move} onKeyDown={key} onDoubleClick={() => onChange({ ...value, hue: 0, saturation: 0 })}>
         <span className="pointer-events-none absolute inset-[5%] rounded-full bg-[#191919]" />
@@ -63,7 +56,21 @@ function WheelPad({ name, value, onChange }: { name: string; value: Wheel; onCha
           <circle cx={x} cy={y} r="4.200" fill={value.saturation ? tint : '#191919'} stroke="#fff" strokeWidth="1.300" />
         </svg>
       </div>
-      <div className="min-w-0 @2xl:mt-3">
+  )
+}
+
+/** A trackball with its numbers beside it. */
+function WheelPad({ name, value, onChange }: { name: string; value: Wheel; onChange: (v: Wheel) => void }) {
+  const title = name[0].toUpperCase() + name.slice(1)
+  const row = (n: string, k: 'hue' | 'saturation' | 'luminance', min: number, max: number, track?: string) => (
+    <label className="grid grid-cols-[4.300rem_1fr_1.900rem] items-center gap-2"><span className={`narrow ${value[k] ? '' : 'text-dim'}`}>{n}</span>
+      <input type="range" aria-label={`${name} ${n.toLowerCase()}`} title="Double-click to reset" className={`range ${track ? 'tinted' : ''}`} style={{ '--track': track ?? fader(value[k], min, max, 0) } as object} min={min} max={max} value={value[k]} onChange={(e) => onChange({ ...value, [k]: Number(e.target.value) })} onDoubleClick={() => onChange({ ...value, [k]: 0 })} />
+      <span className={`num text-right ${value[k] ? '' : 'text-dim'}`}>{Math.round(value[k])}</span></label>
+  )
+  return (
+    <div className="grid grid-cols-[104px_1fr] items-center gap-4">
+      <Disk name={name} value={value} onChange={onChange} />
+      <div className="min-w-0">
         <h4 className="mb-1 font-semibold">{title}</h4>
         {row('Hue', 'hue', 0, 359, 'linear-gradient(90deg,#d5504d,#cfc34a,#4fb95a,#4bbcbc,#4d6fd6,#c553c0,#d5504d)')}
         {row('Strength', 'saturation', 0, 100)}
@@ -73,7 +80,7 @@ function WheelPad({ name, value, onChange }: { name: string; value: Wheel; onCha
   )
 }
 
-function Curve({ curves, bins, onChange }: { curves: Config['curves']; bins?: Bins; onChange: (c: Config['curves']) => void }) {
+export function Curve({ curves, bins, bar, onChange }: { bar?: boolean; curves: Config['curves']; bins?: Bins; onChange: (c: Config['curves']) => void }) {
   const [ch, setCh] = useState<Channel>('rgb'), [held, setHeld] = useState<number | null>(null)
   const svg = useRef<SVGSVGElement>(null)
   const drag = useRef<number | null>(null)
@@ -105,20 +112,20 @@ function Curve({ curves, bins, onChange }: { curves: Config['curves']; bins?: Bi
   const f = spline(pts), h = held !== null ? pts[held] : null
   const path = Array.from({ length: 101 }, (_, i) => `${i ? 'L' : 'M'}${i * 2},${200 - f(i / 100) * 200}`).join('')
   return (
-    <div>
-      <div className="mb-2 flex gap-1">
-        {CHANNELS.map(([c, n, col]) => <button key={c} aria-pressed={c === ch} onClick={() => { setCh(c); up() }} className={`rounded-[5px] px-2 py-0.5 ${c === ch ? 'bg-raised' : 'text-dim hover:text-ink'}`} style={c === ch ? { color: col } : undefined}>{n}</button>)}
-        <button className="ml-auto text-dim hover:text-ink" onClick={() => set([[0, 0], [1, 1]])}>Reset curve</button>
+    <div className={bar ? 'curvebar grid grid-cols-[auto_1fr_auto] items-center gap-4' : ''}>
+      <div className={`seg ${bar ? 'flex-col [&>button]:!py-[3px] [&>button]:text-left' : 'mb-2'}`} role="group" aria-label="Channel">
+        {CHANNELS.map(([c, n, col]) => <button key={c} aria-pressed={c === ch} onClick={() => { setCh(c); up() }} style={c === ch ? { color: col } : undefined}>{n}</button>)}
+        {!bar && <button className="ml-auto" onClick={() => set([[0, 0], [1, 1]])}>Reset curve</button>}
       </div>
       <div className="relative">
-        <svg ref={svg} viewBox="0 0 200 200" className="aspect-[4/3] w-full cursor-crosshair touch-none overflow-visible bg-raven" preserveAspectRatio="none"
+        <svg ref={svg} viewBox="0 0 200 200" className={`w-full cursor-crosshair touch-none overflow-visible ${bar ? 'h-[122px]' : 'aspect-[4/3]'}`} preserveAspectRatio="none"
           onPointerDown={down} onPointerMove={(e) => { if (drag.current !== null) place(drag.current, ...at(e)) }} onPointerUp={up} onPointerCancel={up}>
           {back && <path d={back} fill={ch === 'rgb' ? '#8a8a8a' : colour} opacity="0.2" />}
           <path d="M50,0V200M100,0V200M150,0V200M0,50H200M0,100H200M0,150H200M0,200L200,0" stroke="#363636" fill="none" vectorEffect="non-scaling-stroke" />
           {h && <path d={`M${h[0] * 200},200V${200 - h[1] * 200}H0`} stroke="#8a8a8a" strokeDasharray="3 3" fill="none" vectorEffect="non-scaling-stroke" />}
           <path d={path} stroke={colour} strokeWidth="1.800" fill="none" vectorEffect="non-scaling-stroke" />
           {pts.map((p, i) => (
-            <ellipse key={i} cx={p[0] * 200} cy={200 - p[1] * 200} rx="3" ry="4" fill={i === held ? colour : 'var(--color-raven)'} stroke={colour} strokeWidth="1.800" vectorEffect="non-scaling-stroke" tabIndex={0} role="button" aria-label={`${i === 0 ? 'Black point' : i === pts.length - 1 ? 'White point' : 'Curve point'}, input ${Math.round(p[0] * 100)}, output ${Math.round(p[1] * 100)}`}
+            <ellipse key={i} cx={p[0] * 200} cy={200 - p[1] * 200} rx={bar ? 1.4 : 3} ry={bar ? 6 : 4} fill={i === held ? colour : 'var(--color-raven)'} stroke={colour} strokeWidth="1.800" vectorEffect="non-scaling-stroke" tabIndex={0} role="button" aria-label={`${i === 0 ? 'Black point' : i === pts.length - 1 ? 'White point' : 'Curve point'}, input ${Math.round(p[0] * 100)}, output ${Math.round(p[1] * 100)}`}
               onDoubleClick={() => drop(i)}
               onKeyDown={(e) => {
                 const d: Record<string, Point> = { ArrowLeft: [-0.01, 0], ArrowRight: [0.01, 0], ArrowUp: [0, 0.01], ArrowDown: [0, -0.01] }
@@ -129,20 +136,21 @@ function Curve({ curves, bins, onChange }: { curves: Config['curves']; bins?: Bi
         </svg>
         {h && <span className="narrow num pointer-events-none absolute top-2 left-2 rounded-[3px] bg-black/65 px-1.5 py-0.5">In {Math.round(h[0] * 100)}, out {Math.round(h[1] * 100)}</span>}
       </div>
-      <p className="mt-2 text-dim">Click to add a point, double-click to remove it. The two ends set the black point and white point.</p>
+      {bar && <button className="narrow font-medium text-dim hover:text-ink" onClick={() => set([[0, 0], [1, 1]])}>Reset</button>}
+      <p className={bar ? 'sr-only' : 'mt-2 text-dim'}>Click to add a point, double-click to remove it. The two ends set the black point and white point.</p>
     </div>
   )
 }
 
 const Group = ({ title, changed, children, open, onReset }: { title: string; changed: boolean; children: ReactNode; open?: boolean; onReset: () => void }) => (
-  <section className="relative border-b border-line">
+  <section className="relative">
     <details open={open} className="fold group">
-      <summary className="flex cursor-pointer list-none items-center gap-2 py-2.5 font-semibold [&::-webkit-details-marker]:hidden">
+      <summary className="flex cursor-pointer list-none items-center gap-2 py-2.5 text-[17px] font-semibold [&::-webkit-details-marker]:hidden">
         <svg viewBox="0 0 10 10" width="10" height="10" className="text-dim transition-transform group-open:rotate-90" aria-hidden><path d="M3 1.500 7 5 3 8.500" fill="none" stroke="currentColor" strokeWidth="1.500" /></svg>{title}
       </summary>
       <div className="pb-4">{children}</div>
     </details>
-    {changed && <button className="narrow absolute top-2 right-0 px-1 py-0.5 text-powder hover:text-white" aria-label={`Reset ${title.toLowerCase()}`} onClick={onReset}>Reset</button>}
+    {changed && <button className="narrow absolute top-2.5 right-0 px-1 py-0.5 text-dim hover:text-ink" aria-label={`Reset ${title.toLowerCase()}`} onClick={onReset}>Reset</button>}
   </section>
 )
 
@@ -153,19 +161,20 @@ function mixTrack(i: number, part: keyof Wheel) {
 }
 
 export default function Adjust({ config, bins, onChange, onProposal, onClear, atProposal, clear, proposalName }: { proposalName: string; config: Config; bins?: Bins; onChange: (c: Config) => void; onProposal?: () => void; onClear: () => void; atProposal: boolean; clear: boolean }) {
-  const [part, setPart] = useState<keyof Wheel>('saturation'), [blank] = useState(neutral), [wide] = useState(() => matchMedia('(min-width: 2300px)').matches)
+  const [part, setPart] = useState<keyof Wheel>('saturation'), [blank] = useState(neutral), wide = false
   const list = (cs: Control[]) => cs.map(({ key, ...c }) => <Slider key={key} {...c} reset={key === 'grain_size' ? 25 : 0} value={config[key]} onChange={(v) => onChange({ ...config, [key]: v })} />)
   const moved = (cs: Control[]) => cs.some((c) => c.key !== 'grain_size' && config[c.key] !== 0)
   const back = (cs: Control[]) => () => onChange({ ...config, ...Object.fromEntries(cs.map((c) => [c.key, blank[c.key]])) })
   const band = (n: BandName, v: number) => onChange({ ...config, hsl: { ...config.hsl, [n]: { ...config.hsl[n], [part]: v } } })
   return (
-    <div className="@container">
+    <div>
+      <h2 className="mb-3 text-[26px] leading-tight font-medium">All controls</h2>
       <div className="mb-2 flex flex-wrap gap-2">
         {onProposal && <button className="btn" disabled={atProposal} onClick={onProposal}>Reset to {proposalName}</button>}
         <button className="btn" disabled={clear} onClick={onClear}>Reset to original</button>
       </div>
-      <div className="@2xl:grid @2xl:grid-cols-2 @2xl:grid-rows-[auto_auto_1fr] @2xl:gap-x-8">
-        <div className="@2xl:row-start-2">
+      <div>
+        <div>
         <Group title="Light" open changed={moved(LIGHT)} onReset={back(LIGHT)}>{list(LIGHT)}</Group>
         <Group title="Colour" open changed={moved(COLOUR)} onReset={back(COLOUR)}>{list(COLOUR)}</Group>
         <Group title="Film simulation" open changed={config.film !== 'none'} onReset={() => onChange({ ...config, film: 'none', film_amount: 100 })}>
@@ -173,21 +182,21 @@ export default function Adjust({ config, bins, onChange, onProposal, onClear, at
           {config.film !== 'none' && <Slider label="Strength" min={0} max={100} reset={100} value={config.film_amount} onChange={(v) => onChange({ ...config, film_amount: v })} />}
         </Group>
         </div>
-        <div className="@2xl:col-span-2 @2xl:row-start-1">
+        <div>
         <Group title="Colour grading" open changed={ZONES.some((z) => config.grading[z].saturation || config.grading[z].luminance) || !!config.grading.balance} onReset={() => onChange({ ...config, grading: blank.grading })}>
-          <div className="grid gap-4 @2xl:grid-cols-3 @2xl:gap-6">
+          <div className="grid gap-4">
             {ZONES.map((z) => <WheelPad key={z} name={z} value={config.grading[z]} onChange={(v) => onChange({ ...config, grading: { ...config.grading, [z]: v } })} />)}
           </div>
           <div className="mt-3"><Slider label="Balance" min={-100} max={100} value={config.grading.balance} onChange={(v) => onChange({ ...config, grading: { ...config.grading, balance: v } })} /></div>
         </Group>
         </div>
-        <div className="@2xl:col-start-2 @2xl:row-span-2 @2xl:row-start-2">
+        <div>
         <Group title="Curves" open={wide} changed={CHANNELS.some(([c]) => JSON.stringify(config.curves[c].map((p) => p.map(Number))) !== '[[0,0],[1,1]]')} onReset={() => onChange({ ...config, curves: blank.curves })}>
           <Curve curves={config.curves} bins={bins} onChange={(curves) => onChange({ ...config, curves })} />
         </Group>
         <Group title="Colour mixer" open={wide} changed={BANDS.some(([n]) => config.hsl[n].hue || config.hsl[n].saturation || config.hsl[n].luminance)} onReset={() => onChange({ ...config, hsl: blank.hsl })}>
-          <div className="mb-2 flex gap-1">
-            {(['hue', 'saturation', 'luminance'] as const).map((k) => <button key={k} aria-pressed={k === part} onClick={() => setPart(k)} className={`rounded-[5px] px-2 py-0.5 capitalize ${k === part ? 'bg-raised text-powder' : 'text-dim hover:text-ink'}`}>{k}</button>)}
+          <div className="seg mb-2">
+            {(['hue', 'saturation', 'luminance'] as const).map((k) => <button key={k} aria-pressed={k === part} onClick={() => setPart(k)} className="capitalize">{k}</button>)}
           </div>
           {BANDS.map(([n], i) => <Slider key={n} label={n[0].toUpperCase() + n.slice(1)} min={-100} max={100} track={mixTrack(i, part)} value={config.hsl[n][part]} onChange={(v) => band(n, v)} />)}
         </Group>

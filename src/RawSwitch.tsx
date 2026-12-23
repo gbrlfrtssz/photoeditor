@@ -64,7 +64,7 @@ export default function RawSwitch({ raw: { state, choose } }: { raw: ReturnType<
   if (state.status === 'failed') return <p role="status" className="px-1 py-1 text-pop">{state.text}</p>
   if (state.status === 'working') return <p role="status" className="flex items-center gap-2 px-1 py-1 text-dim"><span className="size-2 shrink-0 animate-pulse rounded-full bg-powder" />{state.text} You can edit the camera JPEG meanwhile.</p>
   return (
-    <div className="flex items-center gap-2">
+    <div className="-mx-2 flex items-center gap-2">
       <Segments label="Picture source" value={state.on ? 'raw' : 'jpeg'} options={[['raw', 'RAW'], ['jpeg', 'Camera JPEG']]} onChange={(v) => (v === 'raw') !== state.on && choose(v === 'raw')} />
       {state.text && <span role="status" className="text-pop">{state.text}</span>}
     </div>

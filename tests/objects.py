@@ -1,4 +1,5 @@
 # Object masks, the brush that selects objects, outline points, and layers. Needs /tmp/ph and /tmp/DSCF1234.jpg.
+import sys;sys.path.insert(0,'/home/claude/web-app/tests');import ui as U
 src=open('/home/claude/web-app/tests/masks.py').read()
 src=src.replace("'unsafe-inline' blob:; worker","'unsafe-inline' 'wasm-unsafe-eval' blob:; worker")
 exec(src[:src.index("from PIL import Image\nimport io,numpy as np\nwith sync")]+"""
@@ -7,7 +8,8 @@ with sync_playwright() as p:
   br=p.chromium.launch();c=br.new_context(viewport={'width':1440,'height':900});pg=c.new_page();errs=[]
   pg.on('console',lambda m:errs.append(m.text) if m.type=='error' else None);pg.on('pageerror',lambda e:errs.append(str(e)))
   pg.add_init_script(MOCK);pg.goto('http://127.0.0.1:8777/')
-  B=lambda n:pg.get_by_role('button',name=n,exact=True)
+  KINDS=('Object','Brush','Lasso','Linear gradient','Radial gradient','Brightness range','Colour range')
+  B=lambda n:(pg.locator('.chips') if n in KINDS else pg).get_by_role('button',name=n,exact=True)
   box=lambda:pg.locator('[data-mask-layer]').bounding_box()
   def xy(a):b=box();return b['x']+a[0]*b['width'],b['y']+a[1]*b['height']
   def drag(a,b,steps=8,mid=()):
@@ -28,7 +30,7 @@ with sync_playwright() as p:
   def shot():
     pg.wait_for_timeout(1200);s=pg.evaluate("async()=>{const b=await(await fetch(document.querySelector('img[alt=Edited]').src)).blob();return Array.from(new Uint8Array(await b.arrayBuffer()))}");return Image.open(io.BytesIO(bytes(s))).convert('RGB')
   mean=lambda im,x,y:round(float(np.asarray(im.convert('L').crop((int(im.width*x)-12,int(im.height*y)-12,int(im.width*x)+12,int(im.height*y)+12))).mean()),1)
-  def load(f):pg.locator('input[aria-label="Choose a photo"]').first.set_input_files(f);pg.locator(f'aside p[title="{f.split("/")[-1]}"]').wait_for(timeout=60000);pg.wait_for_timeout(1500);pg.get_by_role('tab',name='Masks').click()
+  def load(f):pg.locator('input[aria-label="Choose a photo"]').first.set_input_files(f);U.opened(pg,f.split("/")[-1]);pg.wait_for_timeout(1500);U.masks(pg)
   load('/tmp/DSCF1234.jpg');before=shot();t=time.time()
   B('Object').click();click((.29,.5));print('object click %.1fs area'%(time.time()-t),area());pg.screenshot(path='/tmp/o1.png');print(errs,pg.locator('[data-mask-layer] [role=status]').all_inner_texts())
   t=time.time();click((.9,.6));print('second thing %.1fs area'%(time.time()-t),area());click((.9,.6),True);print('Alt takes it out',area())
@@ -50,7 +52,7 @@ with sync_playwright() as p:
   B('Brush').click();pg.get_by_label('Select whole objects').check();drag((.56,.72),(.63,.75));ready();print('brush over the spoon',area());pg.screenshot(path='/tmp/o5.png');drag((.56,.72),(.63,.75));pg.get_by_label('Select whole objects').uncheck();ready();drag((.1,.1),(.3,.1));pg.wait_for_timeout(500);print('plain brush after',area())
   B('Lasso').click();drag((.7,.6),(.7,.6),4,[(.9,.6),(.9,.9),(.7,.9)]);pg.wait_for_timeout(600);print('lasso',area());B('Edit points').click();b=pg.locator('[data-dot]').count();drag((.8,.75),(.75,.7));pg.wait_for_timeout(500);print('points',b,'moved',area());B('Done with points').click()
   B('Radial gradient').click();drag((.3,.3),(.5,.4));drag((.5,.3),(.42,.5));pg.wait_for_timeout(600);print('turned oval',area());pg.screenshot(path='/tmp/o6.png')
-  pg.locator('input[aria-label="Choose a photo"]').first.set_input_files('/home/claude/raw/xt4.RAF');pg.get_by_role('button',name='RAW',exact=True).wait_for(timeout=180000);pg.wait_for_timeout(3000);pg.get_by_role('tab',name='Masks').click();raw=shot()
+  pg.locator('input[aria-label="Choose a photo"]').first.set_input_files('/home/claude/raw/xt4.RAF');pg.get_by_role('button',name='RAW',exact=True).wait_for(timeout=180000);pg.wait_for_timeout(3000);U.masks(pg);raw=shot()
   B('Lasso').click();drag((.4,.4),(.4,.4),4,[(.6,.4),(.6,.6),(.4,.6)]);pg.wait_for_timeout(500);B('Add the background').click();val('Exposure',-2);dark=shot();print('RAW  middle/corner before',mean(raw,.5,.5),mean(raw,.1,.9),' background darker',mean(dark,.5,.5),mean(dark,.1,.9))
   B('Brightness range').click();val('From dark',0);val('Exposure',-3);pg.get_by_role('button',name='Move Brightness range 1 down',exact=True).click();pg.get_by_role('button',name='Move Brightness range 1 down',exact=True).click();cov=shot();print('RAW  a dark layer at the bottom, covered by both',mean(cov,.5,.5),mean(cov,.1,.9))
   pg.set_viewport_size({'width':390,'height':844});pg.wait_for_timeout(700);print('phone width',pg.evaluate('document.documentElement.scrollWidth'))

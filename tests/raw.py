@@ -1,4 +1,5 @@
 # RAF developing in the browser. Usage: python3 tests/raw.py [csp] [file.RAF] ; csp = wasm (default), nowasm, cors
+import sys;sys.path.insert(0,'/home/claude/web-app/tests');import ui as U
 import http.server,threading,functools,sys,time,io,os
 from playwright.sync_api import sync_playwright
 from PIL import Image
@@ -43,18 +44,18 @@ with sync_playwright() as p:
   pg.on('console',lambda m:errs.append(m.text[:300]) if m.type=='error' else None);pg.on('pageerror',lambda e:errs.append(str(e)))
   pg.add_init_script(MOCK);pg.goto('http://127.0.0.1:8801/');t=time.time()
   pg.set_input_files('input[type=file]',RAF)
-  pg.get_by_role('tab',name='Adjust').wait_for();print('JPEG on screen after %.1f s'%(time.time()-t));pg.screenshot(path=f'/tmp/raw_{TAG}_1.png')
-  st=pg.locator('p[role=status]').first
+  pg.locator('.head p.name').wait_for(state='attached',timeout=60000);print('JPEG on screen after %.1f s'%(time.time()-t));pg.screenshot(path=f'/tmp/raw_{TAG}_1.png')
+  st=pg.locator('.alerts p[role=status]').first
   if MODE=='nowasm':
     pg.get_by_text('could not be developed').wait_for(timeout=60000);print('message:',st.inner_text());pg.screenshot(path='/tmp/raw_nowasm.png');print(errs);sys.exit()
   pg.get_by_role('button',name='RAW',exact=True).wait_for(timeout=180000);print('RAW on screen after %.1f s'%(time.time()-t),'renderer peak MB',peak[0])
   def shot(sel='Edited'):
     pg.wait_for_timeout(1800);b=pg.evaluate("async a=>{const r=await fetch(document.querySelector('img[alt=\"'+a+'\"]').src);return Array.from(new Uint8Array(await r.arrayBuffer()))}",sel);return Image.open(io.BytesIO(bytes(b))).convert('RGB')
-  pg.get_by_role('button',name='Edited',exact=True).click();a=shot();a.save(f'/tmp/raw_{TAG}_raw.png')
+  U.view(pg,'edited');a=shot();a.save(f'/tmp/raw_{TAG}_raw.png')
   pg.screenshot(path=f'/tmp/raw_{TAG}_2.png')
   pg.get_by_role('button',name='Camera JPEG').click();j=shot();j.save(f'/tmp/raw_{TAG}_cam.png');pg.get_by_role('button',name='RAW',exact=True).click()
   x,y=(np.asarray(i.resize((600,400))).astype(float) for i in(a,j));print('median',np.median(x,(0,1)),np.median(y,(0,1)),'mean diff',np.abs(x-y).mean().round(1),a.size,j.size)
-  pg.get_by_role('tab',name='Adjust').click()
+  U.adjust(pg)
   def setv(n,v):
     s=pg.get_by_role('slider',name=n,exact=True).first;s.evaluate("(e,v)=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,v);e.dispatchEvent(new Event('input',{bubbles:true}))}",str(v))
   out={}
@@ -63,8 +64,8 @@ with sync_playwright() as p:
     for n,v in(('Exposure',-2),('Highlights',-100),('Shadows',100)):
       setv(n,v);t=time.time();out[src,n]=shot();out[src,n].save(f'/tmp/raw_{TAG}_{src[:3]}_{n}.png');setv(n,0)
   if len(sys.argv)>3: # colour check: the app's own version of the film the camera used
-    pg.get_by_role('button',name='RAW',exact=True).click();pg.get_by_role('button',name='Film recipes').click();pg.locator('#find-recipe').fill(sys.argv[3]);pg.locator('main section').last.get_by_role('button',name=sys.argv[3]).first.click();pg.get_by_role('button',name='See it on the photo').click()
-    k=shot();k.save(f'/tmp/raw_{TAG}_film.png');z=np.asarray(k.resize((600,400))).astype(float);print('with film',sys.argv[3],'mean diff',np.abs(z-y).mean().round(1),'median',np.median(z,(0,1)));pg.get_by_role('tab',name='Adjust').click()
+    pg.get_by_role('button',name='RAW',exact=True).click();U.films(pg);pg.locator('#find-recipe').fill(sys.argv[3]);pg.locator('.layer').get_by_role('button',name=sys.argv[3]).first.click();pg.get_by_role('button',name='See it on the photo').click()
+    k=shot();k.save(f'/tmp/raw_{TAG}_film.png');z=np.asarray(k.resize((600,400))).astype(float);print('with film',sys.argv[3],'mean diff',np.abs(z-y).mean().round(1),'median',np.median(z,(0,1)));U.adjust(pg)
   pg.get_by_role('button',name='RAW',exact=True).click();setv('Highlights',-40);pg.wait_for_timeout(800)
   pg.get_by_role('button',name='Export',exact=True).click();peak[0]=0;t=time.time();pg.get_by_role('button',name='Export JPG').click();pg.get_by_text('Saved ').wait_for(timeout=120000)
   import base64

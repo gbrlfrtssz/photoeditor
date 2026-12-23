@@ -1,3 +1,4 @@
+import sys;sys.path.insert(0,'/home/claude/web-app/tests');import ui as U
 import http.server,threading,functools
 from playwright.sync_api import sync_playwright
 class H(http.server.SimpleHTTPRequestHandler):
@@ -24,27 +25,27 @@ with sync_playwright() as p:
   pg.on('console',lambda m:errs.append(m.text) if m.type=='error' else None);pg.on('pageerror',lambda e:errs.append(str(e)))
   pg.add_init_script(MOCK);pg.goto('http://127.0.0.1:8777/')
   for f in ('/home/claude/raw/rawji/example.RAF','/home/claude/raw/xt4.RAF'):
-    pg.locator('input[type=file]').first.set_input_files(f);pg.locator('aside p[title="'+f.split('/')[-1]+'"]').wait_for(timeout=60000);pg.get_by_text('baked in, opens first').wait_for(timeout=60000);pg.get_by_text('Editing opportunities').wait_for();pg.wait_for_timeout(500)
+    pg.locator('input[type=file]').first.set_input_files(f);U.opened(pg,f.split('/')[-1]);U.analysis(pg);pg.wait_for_timeout(500)
     print(f[-12:],' | '.join(pg.locator('dl').first.inner_text().split('\n')))
   pg.screenshot(path='/tmp/m0.png')
-  pg.get_by_role('tab',name='Masks').click()
+  U.masks(pg)
   box=lambda:pg.locator('[data-mask-layer]').bounding_box()
   def drag(a,b,steps=8):
     B=box();pg.mouse.move(B['x']+a[0]*B['width'],B['y']+a[1]*B['height']);pg.mouse.down();pg.mouse.move(B['x']+b[0]*B['width'],B['y']+b[1]*B['height'],steps=steps);pg.mouse.up()
   def val(label,v):
     x=pg.get_by_label(label+' value',exact=True);x.fill(str(v));x.press('Enter')
   src=lambda:pg.locator('img[alt=Edited]').get_attribute('src')
-  pg.get_by_role('button',name='Linear gradient',exact=True).click();drag((.5,.05),(.5,.6));pg.wait_for_timeout(700);pg.screenshot(path='/tmp/m1.png')
+  pg.locator('.chips').get_by_role('button',name='Linear gradient',exact=True).click();drag((.5,.05),(.5,.6));pg.wait_for_timeout(700);pg.screenshot(path='/tmp/m1.png')
   o=src();val('Exposure',-2);val('Temperature',-40);pg.wait_for_timeout(1500);assert src()!=o
-  pg.get_by_role('button',name='Radial gradient',exact=True).click();drag((.6,.6),(.75,.85));val('Exposure',1.2);pg.wait_for_timeout(900)
-  pg.get_by_role('button',name='Brush',exact=True).click();drag((.1,.8),(.4,.7),20);drag((.12,.9),(.4,.85),20);pg.wait_for_timeout(700)
+  pg.locator('.chips').get_by_role('button',name='Radial gradient',exact=True).click();drag((.6,.6),(.75,.85));val('Exposure',1.2);pg.wait_for_timeout(900)
+  pg.locator('.chips').get_by_role('button',name='Brush',exact=True).click();drag((.1,.8),(.4,.7),20);drag((.12,.9),(.4,.85),20);pg.wait_for_timeout(700)
   pg.get_by_role('button',name='Erase').click();drag((.25,.6),(.25,.95),12);pg.wait_for_timeout(900);pg.screenshot(path='/tmp/m2.png')
   val('Saturation',-100);pg.wait_for_timeout(1500);pg.screenshot(path='/tmp/m3.png')
-  pg.get_by_role('button',name='Colour range',exact=True).click();B=box();pg.mouse.click(B['x']+B['width']*.5,B['y']+B['height']*.5);pg.wait_for_timeout(800);pg.screenshot(path='/tmp/m4.png')
-  pg.get_by_role('button',name='Brightness range',exact=True).click();pg.wait_for_timeout(500);val('Exposure',-1);pg.wait_for_timeout(800)
+  pg.locator('.chips').get_by_role('button',name='Colour range',exact=True).click();B=box();pg.mouse.click(B['x']+B['width']*.5,B['y']+B['height']*.5);pg.wait_for_timeout(800);pg.screenshot(path='/tmp/m4.png')
+  pg.locator('.chips').get_by_role('button',name='Brightness range',exact=True).click();pg.wait_for_timeout(500);val('Exposure',-1);pg.wait_for_timeout(800)
   pg.get_by_role('button',name='Refine with brush').click();drag((.8,.2),(.9,.4));pg.wait_for_timeout(500);pg.get_by_role('button',name='Undo stroke').click()
   pg.get_by_role('button',name='Delete Brightness range 1').click();print('masks',pg.locator('input[aria-label^="Use "]').count())
-  pg.get_by_role('button',name='Edited').click();pg.wait_for_timeout(1500)
+  U.view(pg,'edited');pg.wait_for_timeout(1500)
   pg.get_by_role('button',name='Export',exact=True).click();pg.get_by_role('button',name='Export JPG').click();pg.get_by_text('Saved ').wait_for(timeout=90000)
   n,d=pg.evaluate('saved');im=Image.open(io.BytesIO(bytes(d)));im.thumbnail((1400,1400));print(n,Image.open(io.BytesIO(bytes(d))).size);im.save('/tmp/m5.png')
   prev=pg.evaluate("async()=>{const b=await(await fetch(document.querySelector('img[alt=Edited]').src)).blob();return Array.from(new Uint8Array(await b.arrayBuffer()))}")

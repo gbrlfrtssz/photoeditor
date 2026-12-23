@@ -1,3 +1,4 @@
+import sys;sys.path.insert(0,'/home/claude/web-app/tests');import ui as U
 import http.server,threading,functools
 from playwright.sync_api import sync_playwright
 class H(http.server.SimpleHTTPRequestHandler):
@@ -23,16 +24,16 @@ with sync_playwright() as p:
   br=p.chromium.launch();c=br.new_context(viewport={'width':1440,'height':900});pg=c.new_page();errs=[]
   pg.on('console',lambda m:errs.append(m.text) if m.type=='error' else None);pg.on('pageerror',lambda e:errs.append(str(e)))
   pg.add_init_script(MOCK);pg.goto('http://127.0.0.1:8777/')
-  pg.locator('input[type=file]').first.set_input_files('/home/claude/raw/rawji/example.RAF');pg.get_by_text('Editing opportunities').wait_for(timeout=60000);print(pg.get_by_text('Shot in').locator('..').inner_text())
-  pg.get_by_role('button',name='Film recipes').click();pg.wait_for_timeout(6000);pg.screenshot(path='/tmp/m1.png')
-  pg.get_by_role('button',name='Kodak Gold 200').click();pg.get_by_text('Settings for your camera').wait_for();pg.get_by_role('button',name='See it on the photo').click();pg.get_by_role('button',name='Before / After').click();pg.wait_for_timeout(1800);pg.screenshot(path='/tmp/m2.png')
-  pg.get_by_role('tab',name='Adjust').click();assert pg.get_by_role('button',name='Reset to recipe').is_disabled();assert pg.locator('#film').input_value()=='none'
+  pg.locator('input[type=file]').first.set_input_files('/home/claude/raw/rawji/example.RAF');U.analysis(pg);print(pg.get_by_text('Shot in').locator('..').inner_text())
+  U.films(pg);pg.wait_for_timeout(6000);pg.screenshot(path='/tmp/m1.png')
+  pg.locator('.layer').get_by_role('button',name='Kodak Gold 200').click();pg.get_by_role('button',name='See it on the photo').click();U.film(pg);pg.get_by_text('Settings for your camera').wait_for();U.view(pg,'compare');pg.wait_for_timeout(1800);pg.screenshot(path='/tmp/m2.png')
+  U.adjust(pg);assert pg.get_by_role('button',name='Reset to recipe').is_disabled();assert pg.locator('#film').input_value()=='none'
   v=pg.get_by_label('Exposure value',exact=True);v.fill('0.5');v.press('Enter');pg.wait_for_timeout(1500);pg.get_by_role('button',name='Reset to recipe').click()
-  pg.locator('input[aria-label="Choose a photo"]').set_input_files('/tmp/DSCF1234.jpg');pg.locator('aside p[title="DSCF1234.jpg"]').wait_for(timeout=60000);pg.wait_for_timeout(800)
-  pg.get_by_role('button',name='Film recipes').click();pg.locator('#find-recipe').fill('tri-x');pg.wait_for_timeout(500);print('found',pg.locator('main button[aria-pressed]').count());pg.get_by_role('button',name='Kodak Tri-X 400').click();pg.get_by_role('button',name='See it on the photo').click();pg.wait_for_timeout(2000);pg.screenshot(path='/tmp/m3.png')
-  pg.get_by_role('button',name='Film recipes').click();pg.locator('#find-recipe').fill('');pg.get_by_role('button',name='CineStill 800T Eterna / Cinema',exact=True).click();pg.get_by_role('button',name='See it on the photo').click();pg.get_by_role('button',name='Side by side').click();pg.wait_for_timeout(2000);pg.screenshot(path='/tmp/m4.png')
+  pg.locator('input[aria-label="Choose a photo"]').set_input_files('/tmp/DSCF1234.jpg');U.opened(pg,'DSCF1234.jpg');pg.wait_for_timeout(800)
+  U.films(pg);pg.locator('#find-recipe').fill('tri-x');pg.wait_for_timeout(500);print('found',pg.locator('.layer .body button[aria-pressed]').count());pg.locator('.layer').get_by_role('button',name='Kodak Tri-X 400').click();pg.get_by_role('button',name='See it on the photo').click();pg.wait_for_timeout(2000);pg.screenshot(path='/tmp/m3.png')
+  U.films(pg);pg.locator('#find-recipe').fill('');pg.get_by_role('button',name='CineStill 800T Eterna / Cinema',exact=True).click();pg.get_by_role('button',name='See it on the photo').click();U.view(pg,'side');pg.wait_for_timeout(2000);pg.screenshot(path='/tmp/m4.png')
   pg.get_by_role('button',name='Export',exact=True).click();pg.get_by_role('button',name='Export JPG').click();pg.get_by_text('Saved ').wait_for(timeout=90000);print(pg.evaluate('saved[0]'))
-  pg.set_viewport_size({'width':390,'height':844});pg.keyboard.press('Escape');pg.get_by_role('button',name='Film recipes').click();pg.wait_for_timeout(800);print('w',pg.evaluate('document.documentElement.scrollWidth'));print(errs)
+  pg.set_viewport_size({'width':390,'height':844});pg.keyboard.press('Escape');U.films(pg);pg.wait_for_timeout(800);print('w',pg.evaluate('document.documentElement.scrollWidth'));print(errs)
 S=Image.new('RGB',(2880,1800))
 for i in range(4): S.paste(Image.open(f'/tmp/m{i+1}.png'),((i%2)*1440,(i//2)*900))
 S.save('/tmp/m.png')

@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent, type PointerEvent as PE, type ReactNode } from 'react'
 import { Slider } from '../Adjust'
-import { IconButton, Segments } from '../chrome'
+import { REEL_STEPS, Steps } from '../art'
+import { Head, IconButton, Segments, Side, Tabs } from '../chrome'
+import { narrow, nudge } from '../pencil'
+import type { Shot as RollShot } from '../Roll'
 import { downloadsReady } from '../claude'
 import { RECIPES, SIMS } from '../recipeData'
 import { Busy, Notice, Section } from '../ui'
@@ -16,10 +19,10 @@ import { makeVideo } from './render'
 import Timeline, { type Sel } from './Timeline'
 
 const W = 720, H = 1280
-type Tab = 'create' | 'shot' | 'text' | 'music'
+type Tab = 'create' | 'shot' | 'text' | 'music' | 'look'
 const clock = (s: number) => `${Math.floor(s / 60)}:${(Math.floor(s * 10) / 10 % 60).toFixed(1).padStart(4, '0')}`
 const Pick = <T extends string>({ label, value, options, onChange }: { label: string; value: T; options: [T, string][]; onChange: (v: T) => void }) => (
-  <label className="grid grid-cols-[6.6rem_1fr] items-center gap-2"><span className="text-dim">{label}</span><select className="field" value={value} onChange={(e) => onChange(e.target.value as T)}>{options.map(([v, n]) => <option key={v} value={v}>{n}</option>)}</select></label>
+  <label className="grid grid-cols-[6.2rem_1fr] items-center gap-2"><span className="text-dim">{label}</span><select className="field" value={value} onChange={(e) => onChange(e.target.value as T)}>{options.map(([v, n]) => <option key={v} value={v}>{n}</option>)}</select></label>
 )
 const Files = ({ children, accept, multiple, onFiles, className = 'btn', label }: { children: ReactNode; accept: string; multiple?: boolean; onFiles: (f: File[]) => void; className?: string; label: string }) => {
   const ref = useRef<HTMLInputElement>(null)
@@ -37,9 +40,9 @@ const HINTS: Record<Topic, [string, string]> = {
   idea: ['What it should feel like', 'The story or the mood, in your own words. For example: calm, like walking alone at night after the rain.'],
   tip: ['What do you want feedback on?', 'Optional. Leave it empty and Claude says what it would change in the reel you have now.'] }
 
-export default function VideoEditor({ shown, grain, openPhoto, incoming, onAnimate }: { shown: boolean; grain: number; openPhoto: (() => Promise<File>) | null; incoming: Incoming | null; onAnimate: (j: Job) => void }) {
+export default function VideoEditor({ spaces, keysButton, shots, fileOf, shown, grain, openPhoto, incoming, onAnimate }: { spaces: ReactNode; keysButton: ReactNode; shots: RollShot[]; fileOf: (id: string) => Promise<File>; shown: boolean; grain: number; openPhoto: (() => Promise<File>) | null; incoming: Incoming | null; onAnimate: (j: Job) => void }) {
   const [reel, setReel] = useState<Reel>(empty), [media, setMedia] = useState<Media[]>([]), [music, setMusic] = useState<Music | null>(null)
-  const [sel, setSel] = useState<Sel>(null), [tab, setTab] = useState<Tab>('create'), [playing, setPlaying] = useState(false), [guides, setGuides] = useState(false)
+  const [sel, setSel] = useState<Sel>(null), [tab, setTab] = useState<Tab>('create'), [side, setSide] = useState(() => !narrow()), [playing, setPlaying] = useState(false), [guides, setGuides] = useState(false)
   const [topic, setTopic] = useState<Topic>('technique'), [notes, setNotes] = useState(readNotes), [seconds, setSeconds] = useState('0')
   const [ref, setRef] = useState<RefVideo | null>(null), [useSound, setUseSound] = useState(true), [useColours, setUseColours] = useState(true), [tips, setTips] = useState<Tips | null>(null)
   const [busy, setBusy] = useState(''), [error, setError] = useState(''), [plan, setPlan] = useState<Plan | null>(null), [over, setOver] = useState(false), [exporting, setExporting] = useState(false)
@@ -154,6 +157,13 @@ export default function VideoEditor({ shown, grain, openPhoto, incoming, onAnima
   const remove = (id: string) => { const m = byId.get(id); if (!m) return; edit((r) => ({ ...r, shots: r.shots.filter((s) => s.media !== id) })); live.current.media = media.filter((x) => x.id !== id); setMedia(live.current.media); setSel(null); setTimeout(() => release(m), 500) }
 
   const colours = useRef<Blob | null>(null)
+  /** Every photo open in Photo, with its edit, and then the cut. */
+  const fromRoll = async (then: () => Promise<void>) => {
+    const files: File[] = []; let ok = false
+    await work('Getting your photos…', async () => { for (const [i, x] of shots.entries()) { setBusy(`Getting photo ${i + 1} of ${shots.length}, with its edit…`); files.push(await fileOf(x.id)) } ok = true })
+    if (!ok) return
+    add(files, { graded: true }); await queue.current; await then()
+  }
 
   // ---------- making the edit ----------
   const note = (t: Topic, v: string) => setNotes((n) => { const x = { ...n, [t]: v }; try { localStorage.setItem('reel-notes', JSON.stringify(x)) } catch { /* private window */ } return x })
@@ -292,46 +302,46 @@ export default function VideoEditor({ shown, grain, openPhoto, incoming, onAnima
   const shownRef = useRef(shown); shownRef.current = shown
 
   const photos = media.filter((m) => m.kind === 'photo').length, clips = media.filter((m) => m.kind === 'clip' && !m.still).length, some = reel.shots.length > 0
-  const inherit = openPhoto && <button className="link" disabled={!!busy} onClick={() => work('Getting your photo…', async () => add([await openPhoto()], { graded: true }))}>Add the photo open in the Photo tab, with its edit</button>
-  const tabs: [Tab, string][] = [['create', 'Create'], ['shot', 'Shot'], ['text', 'Text'], ['music', 'Music']]
+  const inherit = shots.length > 0 && <button className="link text-left" disabled={!!busy} onClick={() => fromRoll(async () => {})}>{shots.length === 1 ? 'Add the photo open in Photo, with its edit' : `Add the ${shots.length} photos open in Photo, with their edits`}</button>
+  const tabs: [Tab, string][] = [['create', 'Create'], ['shot', 'Shot'], ['text', 'Text'], ['music', 'Music'], ['look', 'Look']]
+  useEffect(() => { if (shown) nudge() })
+  const wait = busy && <div><Busy>{busy}</Busy>{canStop && <button className="link mt-1" onClick={() => baking.current?.abort()}>Stop, and keep the ones that are ready</button>}</div>
+  const choice = <Files label="Choose photos and clips" multiple accept=".raf,.RAF,.jpg,.jpeg,.png,.webp,video/*" onFiles={add} className={shots.length ? 'quiet' : 'btn-main !px-6 !py-3'}>{shots.length ? 'Choose other files' : 'Choose photos and clips'}</Files>
   return (
-    <main hidden={!shown} className={shown ? 'relative flex min-h-0 flex-1 flex-col max-lg:overflow-y-auto' : ''} onDragOver={(e: DragEvent) => { e.preventDefault(); e.stopPropagation(); setOver(true) }} onDragLeave={(e: DragEvent) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(false) }}
+    <main hidden={!shown} className="edit" data-roll="false" data-side={side && some} aria-label="Video" onDragOver={(e: DragEvent) => { e.preventDefault(); e.stopPropagation(); setOver(true) }} onDragLeave={(e: DragEvent) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(false) }}
       onDrop={(e: DragEvent) => { e.preventDefault(); e.stopPropagation(); setOver(false); add([...e.dataTransfer.files]) }}>
-      <header className="relative z-40 flex h-11 shrink-0 items-center gap-1 border-b border-line bg-raven px-3">
-        <h1 className="font-semibold">Reel</h1>
-        <p className="num ml-2 min-w-0 flex-1 truncate text-dim">{some ? `${dur.toFixed(1)} s, ${reel.shots.length} ${reel.shots.length === 1 ? 'shot' : 'shots'}${music ? `, ${Math.round(music.bpm)} BPM` : ''}` : ''}</p>
+      <Head spaces={spaces} left={<>
         <IconButton icon="undo" label="Undo" keys="Ctrl Z" disabled={!past.current.length} onClick={undo} />
-        <IconButton icon="redo" label="Redo" keys="Ctrl Shift Z" disabled={!next.current.length} onClick={redo} />
-        <button data-reel-export className="btn-main ml-1" disabled={!some} aria-expanded={exporting} onClick={() => { stop(); setExporting(!exporting) }}>Export</button>
+        <IconButton icon="redo" label="Redo" keys="Ctrl Shift Z" className="wide" disabled={!next.current.length} onClick={redo} />
+        <p className="name num" data-reel-info>{some ? `${dur.toFixed(1)} s, ${reel.shots.length} ${reel.shots.length === 1 ? 'shot' : 'shots'}${music ? `, ${Math.round(music.bpm)} BPM` : ''}` : ''}</p></>}>
+        <button className={`narrow wide rounded-full px-3 py-2 font-medium ${guides ? 'bg-raised text-powder' : 'text-dim hover:text-ink'}`} aria-pressed={guides} onClick={() => setGuides(!guides)}>Safe area</button>
+        {keysButton}
+        <button data-reel-export className="btn-main ml-1.5" disabled={!some} aria-expanded={exporting} onClick={() => { stop(); setExporting(!exporting) }}>Export</button>
         {exporting && some && <Exporter reel={reel} media={media} music={music} onClose={() => setExporting(false)} />}
-      </header>
-      <div className="flex min-h-0 flex-1 flex-col max-lg:flex-none lg:grid lg:grid-cols-[minmax(0,1fr)_364px] min-[112.5rem]:grid-cols-[minmax(0,1fr)_440px]">
-        <div className="flex min-h-0 flex-col bg-stage max-lg:h-[min(64vh,560px)]">
-          <div className="relative min-h-0 flex-1 p-3" style={{ containerType: 'size' }}>
-            <div className={`absolute top-1/2 left-1/2 -translate-1/2 overflow-hidden bg-black ${some ? '' : 'hidden'} ${shot?.fit === 'fill' && !playing ? 'cursor-move touch-none' : ''}`} style={{ height: 'min(calc(100cqh - 24px), calc((100cqw - 24px) * 16 / 9))', aspectRatio: '9 / 16' }} {...frame}>
-              <canvas ref={canvas} width={W} height={H} className="size-full" aria-label="Preview of the reel" />
-              {guides && <div className="pointer-events-none absolute inset-0" aria-hidden><span className="narrow absolute inset-x-0 top-0 h-[11%] border-b border-dashed border-white/70 bg-black/35 p-1 text-white">Instagram shows its own buttons here</span><span className="absolute inset-x-0 bottom-0 h-[20%] border-t border-dashed border-white/70 bg-black/35" /><span className="absolute right-0 bottom-[20%] h-[26%] w-[13%] border border-r-0 border-dashed border-white/70 bg-black/35" /></div>}
-            </div>
-            {!some && <div className="absolute inset-0 grid place-items-center p-6"><div className="max-w-md text-center">
-              <h2 className="text-xl font-semibold">Start with your photos</h2>
-              <p className="mt-1 text-dim">Add photos and short clips, all at once if you like. Then tell Claude what the reel is about, and it cuts them to the music.</p>
-              <div className="mt-4"><Files label="Choose photos and clips" multiple accept=".raf,.RAF,.jpg,.jpeg,.png,.webp,video/*" onFiles={add} className="btn-main px-5 py-2.5">Add photos and clips</Files></div>
-              {inherit && <p className="mt-3">{inherit}</p>}
-              <div className="mt-4 text-left">{busy ? <Busy>{busy}</Busy> : error && <Notice bad>{error}</Notice>}</div>
-            </div></div>}
-          </div>
-          <div className="flex h-11 shrink-0 items-center gap-1 border-t border-line bg-panel px-3">
-            <button className="btn flex items-center gap-2" disabled={!some} onClick={toggle} title="Space"><svg viewBox="0 0 12 12" width="11" height="11" fill="currentColor" aria-hidden><path d={playing ? 'M2 1h3v10H2zM7 1h3v10H7z' : 'M2 .8 11 6l-9 5.200z'} /></svg>{playing ? 'Pause' : 'Play'}</button>
-            <span className="num ml-2 text-dim"><span ref={stampEl}>0:00.0</span> / {clock(dur)}</span>
-            <span className="flex-1" />
-            <button className={`narrow rounded-[5px] px-2 py-1.5 ${guides ? 'bg-raised text-powder' : 'text-dim hover:text-ink'}`} aria-pressed={guides} onClick={() => setGuides(!guides)}>Safe area</button>
-            <button className="btn" disabled={!some} onClick={write} title="T">Add text</button>
-          </div>
+      </Head>
+      <div className="stage" style={{ containerType: 'size' }}>
+        <div className={`absolute top-1/2 left-1/2 -translate-1/2 overflow-hidden bg-black ${some ? '' : 'hidden'} ${shot?.fit === 'fill' && !playing ? 'cursor-move touch-none' : ''}`} style={{ height: 'min(calc(100cqh - 16px), calc((100cqw - 24px) * 16 / 9))', aspectRatio: '9 / 16' }} {...frame}>
+          <canvas ref={canvas} width={W} height={H} className="size-full" aria-label="Preview of the reel" />
+          {guides && <div className="pointer-events-none absolute inset-0" aria-hidden><span className="narrow absolute inset-x-0 top-0 h-[11%] border-b border-dashed border-white/70 bg-black/35 p-1 text-white">Instagram shows its own buttons here</span><span className="absolute inset-x-0 bottom-0 h-[20%] border-t border-dashed border-white/70 bg-black/35" /><span className="absolute right-0 bottom-[20%] h-[26%] w-[13%] border border-r-0 border-dashed border-white/70 bg-black/35" /></div>}
         </div>
-        <aside className="flex min-h-0 flex-col border-line bg-panel max-lg:order-3 max-lg:border-t lg:border-l">
-          <div className="relative flex shrink-0 border-b border-line" role="tablist" aria-label="Reel">{tabs.map(([t, n]) => <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={`flex-1 border-b-2 py-2.5 focus-visible:outline-offset-[-2px] ${tab === t ? 'border-powder' : 'border-transparent text-dim hover:text-ink'}`}>{n}</button>)}</div>
-          <div className="min-h-0 flex-1 overflow-y-auto p-4" role="tabpanel">
-            {some && (busy ? <div className="mb-4"><Busy>{busy}</Busy>{canStop && <button className="link mt-1" onClick={() => baking.current?.abort()}>Stop, and keep the ones that are ready</button>}</div> : error && <div className="mb-4"><Notice bad>{error}</Notice></div>)}
+        {some && <div className="alerts">{wait || (error && <div><Notice bad>{error}</Notice></div>)}</div>}
+      </div>
+      <section className="dock" aria-label="Timeline and tools">
+        {some ? <div className="panel"><Timeline reel={reel} media={byId} music={music} g={g} sel={sel} playhead={(el) => { head.current = el; if (el) el.style.transform = `translateX(${g.beat(time.current) * Number(el.dataset.px)}px)` }} onSel={choose} onSeek={(b) => seek(g.time(b))} onReel={edit} onMusic={() => { setTab('music'); setSide(true) }} /></div> : <div className="panel" />}
+        <Tabs label="Reel" tabs={tabs} now={tab} onGo={(t) => { setSide(!(side && tab === t && narrow())); setTab(t) }}
+          start={<span className="flex items-center gap-3"><button className="flex items-center gap-2 py-2 font-medium" disabled={!some} onClick={toggle} title="Space"><svg viewBox="0 0 12 12" width="12" height="12" fill="currentColor" aria-hidden><path d={playing ? 'M2 1h3v10H2zM7 1h3v10H7z' : 'M2 .8 11 6l-9 5.200z'} /></svg>{playing ? 'Pause' : 'Play'}</button><span className="num wide narrow text-dim"><span ref={stampEl} data-clock>0:00.0</span> / {clock(dur)}</span></span>}
+          end={<button aria-expanded={side} onClick={() => setSide(!side)}>{side ? 'Hide options' : 'Options'}</button>} />
+      </section>
+      {!some && <section className={`blue ${over ? 'over' : ''}`} aria-label="Make a reel">
+        {spaces}
+        <div className="hero"><h1>Cut a reel</h1><div className="act">
+          <p>{shots.length > 1 ? `Your ${shots.length} photos, with their edits, on the beat, in one go. Then change anything you like.` : 'Your photos and short clips, on the beat, in one go. Then change anything you like.'}</p>
+          {busy ? <div className="mt-4"><Busy>{busy}</Busy></div> : <div className="go">{shots.length > 0 && <><button className="btn-main !px-6 !py-3" onClick={() => fromRoll(() => create())}>Create with Claude</button><button className="quiet" onClick={() => fromRoll(quick)}>Quick cut</button></>}{choice}</div>}
+          {!busy && error && <Notice bad>{error}</Notice>}
+        </div></div>
+        <Steps steps={REEL_STEPS} still={!shown} />
+      </section>}
+      <Side label="Reel options" on={side && some} onClose={() => setSide(false)}><div role="tabpanel" aria-label={tab}>
             {tab === 'create' && <>
               <Section title="Photos and clips">
                 <p className="mb-2 text-dim">{media.length ? `${photos} ${photos === 1 ? 'photo' : 'photos'}${clips ? `, ${clips} ${clips === 1 ? 'clip' : 'clips'}` : ''}. Drag them in the timeline to change the order.` : 'Nothing added yet.'}</p>
@@ -348,16 +358,16 @@ export default function VideoEditor({ shown, grain, openPhoto, incoming, onAnima
                   {ref.music && <label className="mt-3 flex items-center gap-2"><input type="checkbox" className="accent-powder" checked={useSound} onChange={(e) => setUseSound(e.target.checked)} />Use its sound, so the cuts land in the same places</label>}
                   <label className="mt-2 flex items-center gap-2"><input type="checkbox" className="accent-powder" checked={useColours} onChange={(e) => setUseColours(e.target.checked)} />Match its colours on my photos</label>
                   <div className="mt-3 flex gap-2"><Files label="Choose another reference video" accept="video/*" onFiles={(f) => f[0] && setCutting(f[0])}>Use another</Files>{rec?.kind === 'record' && <button className="btn" disabled={!!busy} onClick={capture}>Record another</button>}<button className="btn" onClick={() => { URL.revokeObjectURL(ref.strip); setRef(null) }}>Remove</button></div>
-                </> : <div onDrop={(e) => { const f = [...e.dataTransfer.files].find((x) => x.type.startsWith('video/')); if (!f) return; e.preventDefault(); e.stopPropagation(); setOver(false); setCutting(f) }} className="rounded-[5px] border border-dashed border-[#5a5a5a] p-3">
+                </> : <div onDrop={(e) => { const f = [...e.dataTransfer.files].find((x) => x.type.startsWith('video/')); if (!f) return; e.preventDefault(); e.stopPropagation(); setOver(false); setCutting(f) }} className="rounded-2xl bg-panel p-4">
                   <p className="mb-2 text-dim">Drop a reel you like here. Its cuts, rhythm, movement, text style and colours are used on your own photos.</p>
                   <div className="flex flex-wrap gap-2">{rec?.kind === 'record' && <button className="btn-main" disabled={!!busy} onClick={capture}>Record my screen</button>}<Files label="Choose a reference video" accept="video/*" onFiles={(f) => f[0] && setCutting(f[0])}>Choose a video</Files></div>
                   {rec?.kind === 'record' ? <p className="mt-2 text-dim">Open the reel in your browser first and leave it paused. This window steps aside, you draw a box around the reel, and the recording comes in by itself.</p>
                     : <p className="mt-2 text-dim">A link does not work here. Press Windows + Shift + R to record the reel from your screen, then drop the file.</p>}
-                  {(rec?.kind === 'install' || rec?.kind === 'open') && <div className="mt-3 border-t border-line pt-3"><p className="mb-2 text-dim">Installed as an app, this page gets a button that opens the recorder and brings the recording in. The app will ask to run programs and read your files; that is for opening the recorder and finding the video.</p><button className="btn" onClick={install}>{rec.kind === 'open' ? 'Open the app' : 'Install as app'}</button></div>}
+                  {(rec?.kind === 'install' || rec?.kind === 'open') && <div className="mt-4"><p className="mb-2 text-dim">Installed as an app, this page gets a button that opens the recorder and brings the recording in. The app will ask to run programs and read your files; that is for opening the recorder and finding the video.</p><button className="btn" onClick={install}>{rec.kind === 'open' ? 'Open the app' : 'Install as app'}</button></div>}
                 </div>}
               </Section>
               <Section title="Tell Claude what you want">
-                <Segments label="Instructions" value={topic} options={TOPICS.map(([t, n]) => [t, t !== 'tip' && notes[t].trim() ? `${n} ✓` : n])} onChange={setTopic} className="-ml-2" />
+                <Segments label="Instructions" value={topic} options={TOPICS.map(([t, n]) => [t, t !== 'tip' && notes[t].trim() ? `${n} ✓` : n])} onChange={setTopic} />
                 <label htmlFor={`reel-${topic}`} className="mt-2 block font-semibold">{HINTS[topic][0]}</label>
                 <p className="text-dim">{HINTS[topic][1]}</p>
                 <textarea key={topic} id={`reel-${topic}`} rows={topic === 'tip' ? 2 : 5} className="field mt-2 resize-y select-text" value={notes[topic]} onChange={(e) => note(topic, e.target.value)} />
@@ -366,7 +376,7 @@ export default function VideoEditor({ shown, grain, openPhoto, incoming, onAnima
                   {tips && <div className="mt-4">{tips.good && <p className="text-dim">{tips.good}</p>}<ul className="mt-2 space-y-3">{tips.tips.map((t) => <li key={t.title + t.text}><p className="font-semibold">{t.title}</p><p className="select-text">{t.text}</p></li>)}</ul>
                     <button className="btn mt-4 w-full" disabled={!!busy} onClick={() => create(tips.tips.map((t) => `${t.title}: ${t.text}`).join(' '))}>Remake the reel with this feedback</button></div>}
                 </> : <>
-                  <div className="mt-2 flex items-center justify-between"><span className="text-dim">Length</span><Segments label="Length" value={seconds} options={[['0', 'Auto'], ['10', '10 s'], ['15', '15 s'], ['20', '20 s'], ['30', '30 s']]} onChange={setSeconds} /></div>
+                  <div className="mt-3"><span className="text-dim">Length</span><Segments label="Length" value={seconds} options={[['0', 'Auto'], ['10', '10 s'], ['15', '15 s'], ['20', '20 s'], ['30', '30 s']]} onChange={setSeconds} /></div>
                   <label className="mt-2 flex items-center gap-2"><input type="checkbox" className="accent-powder" checked={move3d} onChange={(e) => setMove3d(e.target.checked)} />Make the photos move in 3D</label>
                   <button className="btn-main mt-3 w-full py-2" disabled={!media.length || !!busy} onClick={() => create()}>{ref ? 'Create the reel in this style' : 'Create the reel with Claude'}</button>
                   <button className="btn mt-2 w-full" disabled={!media.length || !!busy} onClick={quick}>{ref ? 'Copy only its cuts, without AI' : 'Quick cut, without AI'}</button>
@@ -374,6 +384,8 @@ export default function VideoEditor({ shown, grain, openPhoto, incoming, onAnima
                 </>}
               </Section>
               {plan && <PlanView plan={plan} busy={!!busy} onClip={(s, f) => { add(f, { ai: true, before: s.before }); setPlan((p) => p && { ...p, scenes: p.scenes.filter((x) => x !== s) }) }} />}
+            </>}
+            {tab === 'look' && <>
               <Section title="Look">
                 <Pick label="Film recipe" value={reel.look} options={[['', 'None, as the files are'], ...(ref || reel.look === REFERENCE ? [[REFERENCE, 'Colours of the reference video'] as [string, string]] : []), ...[...RECIPES, ...SIMS].map((r) => [r.name, r.name] as [string, string])]} onChange={(look) => { if (look === REFERENCE && ref) colours.current = ref.colours; edit((r) => ({ ...r, look })); relook(look) }} />
                 <p className="mt-2 text-dim">Goes on every photo. Clips, moving photos, and photos brought from the Photo tab, stay as they are.</p>
@@ -388,7 +400,7 @@ export default function VideoEditor({ shown, grain, openPhoto, incoming, onAnima
               <Section title={`Shot ${index + 1} of ${reel.shots.length}`}>
                 <p className="mb-3 truncate text-dim" title={file.name}>{file.name}</p>
                 <div className="space-y-2">
-                  <div className="grid grid-cols-[6.6rem_1fr] items-center gap-2"><span className="text-dim">Length</span><span className="flex items-center gap-1"><IconButton icon="minus" label="One beat shorter" disabled={shot.beats < 2} onClick={() => setShot({ beats: shot.beats - 1 })} /><span className="num min-w-28 text-center">{shot.beats} {shot.beats === 1 ? 'beat' : 'beats'}, {(g.time(at[index + 1]) - g.time(at[index])).toFixed(1)} s</span><IconButton icon="plus" label="One beat longer" onClick={() => setShot({ beats: shot.beats + 1 })} /></span></div>
+                  <div className="grid grid-cols-[6.6rem_1fr] items-center gap-2"><span className="text-dim">Length</span><span className="flex items-center gap-1"><IconButton icon="minus" label="One beat shorter" disabled={shot.beats < 2} onClick={() => setShot({ beats: shot.beats - 1 })} /><span className="num min-w-24 text-center">{shot.beats} {shot.beats === 1 ? 'beat' : 'beats'}, {(g.time(at[index + 1]) - g.time(at[index])).toFixed(1)} s</span><IconButton icon="plus" label="One beat longer" onClick={() => setShot({ beats: shot.beats + 1 })} /></span></div>
                   <Pick label="Movement" value={shot.motion} options={MOTIONS} onChange={(motion) => setShot({ motion })} />
                   <Pick label="Comes in with" value={shot.enter} options={ENTERS} onChange={(enter) => setShot({ enter })} />
                   <Pick label="Framing" value={shot.fit} options={FITS} onChange={(fit) => setShot({ fit })} />
@@ -412,8 +424,8 @@ export default function VideoEditor({ shown, grain, openPhoto, incoming, onAnima
               {words ? <Section title="Text">
                 <textarea id="reel-text" rows={3} aria-label="Text on screen" className="field resize-y" value={words.text} onChange={(e) => setWords({ text: e.target.value }, 'text')} />
                 <div className="mt-2 space-y-2">
-                  <div className="flex items-center justify-between"><span className="text-dim">Style</span><Segments label="Style" value={words.style} options={STYLES} onChange={(style) => setWords({ style })} /></div>
-                  <div className="flex items-center justify-between"><span className="text-dim">Position</span><Segments label="Position" value={words.place} options={PLACES} onChange={(place) => setWords({ place })} /></div>
+                  <div><span className="text-dim">Style</span><Segments label="Style" value={words.style} options={STYLES} onChange={(style) => setWords({ style })} /></div>
+                  <div><span className="text-dim">Position</span><Segments label="Position" value={words.place} options={PLACES} onChange={(place) => setWords({ place })} /></div>
                   <Pick label="Animation" value={words.anim} options={ANIMS} onChange={(anim) => setWords({ anim })} />
                   <Slider label="Size" value={words.size} min={50} max={180} reset={100} onChange={(size) => setWords({ size }, 'size')} />
                 </div>
@@ -434,15 +446,12 @@ export default function VideoEditor({ shown, grain, openPhoto, incoming, onAnima
               </Section>}
               <Section title="Plain tracks made here">
                 <p className="mb-2 text-dim">Simple and free to use. Good for trying a cut.</p>
-                <div className="space-y-1">{KITS.map((k) => <button key={k.name} disabled={!!busy} aria-pressed={music?.built && music.name === k.name} onClick={() => work('Making the track…', async () => useTrack(await makeTrack(k)))} className={`flex w-full items-baseline justify-between gap-2 rounded-[5px] px-3 py-2 text-left hover:bg-raised ${music?.built && music.name === k.name ? 'bg-raised text-powder' : ''}`}><span>{k.name}</span><span className="narrow text-dim">{k.about}, {k.bpm}</span></button>)}</div>
+                <div className="space-y-1">{KITS.map((k) => <button key={k.name} disabled={!!busy} aria-pressed={music?.built && music.name === k.name} onClick={() => work('Making the track…', async () => useTrack(await makeTrack(k)))} className={`flex w-full items-baseline justify-between gap-2 py-2.5 text-left font-medium ${music?.built && music.name === k.name ? 'text-powder' : 'hover:text-powder'}`}><span>{k.name}</span><span className="narrow text-dim">{k.about}, {k.bpm}</span></button>)}</div>
               </Section>
               <Section title="Using a trending song"><p className="text-dim">Load the song here so the cuts follow it, then export without music and add the same song in Instagram. That way Instagram credits it, and the reel shows up under that audio.</p></Section>
             </>}
-          </div>
-        </aside>
-      </div>
-      <Timeline reel={reel} media={byId} music={music} g={g} sel={sel} playhead={(el) => { head.current = el; if (el) el.style.transform = `translateX(${g.beat(time.current) * Number(el.dataset.px)}px)` }} onSel={choose} onSeek={(b) => seek(g.time(b))} onReel={edit} onMusic={() => setTab('music')} />
-      {over && <div className="pointer-events-none fixed inset-0 z-50 grid place-items-center bg-black/60"><p className="rounded-lg border border-powder bg-panel px-6 py-4 text-lg font-semibold">Drop photos, clips or music</p></div>}
+      </div></Side>
+      {over && <div className="pointer-events-none fixed inset-0 z-50 grid place-items-center bg-black/60"><p className="rounded-full bg-powder px-8 py-4 text-2xl font-medium text-raven">Drop photos, clips or music</p></div>}
     </main>
   )
 }
@@ -476,7 +485,7 @@ function PlanView({ plan, busy, onClip }: { plan: Plan; busy: boolean; onClip: (
     {plan.why && <Section title="Why Claude cut it this way"><p>{plan.why}</p>{plan.music && <p className="mt-2 text-dim">Music that would suit it: {plan.music}</p>}</Section>}
     {plan.scenes.length > 0 && <Section title="AI scenes you could add">
       <p className="text-dim">This page cannot generate video. Paste a prompt into a video generator, then add the clip here. It goes in the right place by itself.</p>
-      {plan.scenes.map((s) => { const text = `${s.prompt} ${UNSEEN} About ${Math.round(s.seconds)} seconds.`; return <div key={s.prompt} className="mt-3 rounded-[5px] border border-dashed border-[#5a5a5a] p-3"><p className="select-text">{text}</p><div className="mt-2 flex items-center gap-4"><Copy text={text}>Copy the prompt</Copy>{!busy && <Files label="Add the generated clip" accept="video/*" className="link" onFiles={(f) => f.length && onClip(s, f)}>Add the clip</Files>}</div></div> })}
+      {plan.scenes.map((s) => { const text = `${s.prompt} ${UNSEEN} About ${Math.round(s.seconds)} seconds.`; return <div key={s.prompt} className="mt-3 rounded-2xl bg-panel p-4"><p className="select-text">{text}</p><div className="mt-2 flex items-center gap-4"><Copy text={text}>Copy the prompt</Copy>{!busy && <Files label="Add the generated clip" accept="video/*" className="link" onFiles={(f) => f.length && onClip(s, f)}>Add the clip</Files>}</div></div> })}
     </Section>}
     {plan.caption && <Section title="Text for the post"><p className="whitespace-pre-line select-text">{post}</p><div className="mt-2"><Copy text={post}>Copy</Copy></div></Section>}
   </>
@@ -503,7 +512,7 @@ function Exporter({ reel, media, music, onClose }: { reel: Reel; media: Media[];
     try { const b = await makeVideo(reel, media, music, sound, setPart, stop.current.signal); setDone(b); setPart(null); await save(b) } catch (e) { if ((e as Error).name !== 'AbortError') setBad((e as Error).message); setPart(null) }
   }
   return (
-    <div className="rise absolute top-full right-2 z-40 mt-1 w-[min(21rem,calc(100vw-1rem))] rounded-lg border border-line bg-panel p-4 shadow-[0_12px_32px_rgb(0_0_0/0.5)]" role="group" aria-label="Export the reel" data-reel-export>
+    <div className="pop rise" role="group" aria-label="Export the reel" data-reel-export>
       <div className="flex items-start justify-between"><p><span className="font-semibold">MP4 for Instagram</span><span className="block text-dim">1080 × 1920, 30 frames a second</span></p><IconButton icon="close" label="Close export" onClick={onClose} /></div>
       {music && <label className="mt-3 flex items-center gap-2"><input type="checkbox" className="accent-powder" checked={sound} disabled={part !== null} onChange={(e) => setSound(e.target.checked)} />Include the music</label>}
       {music && !sound && <p className="mt-1 text-dim">Add the song in Instagram and start it at {clock(music.beats[Math.min(reel.start, music.beats.length - 1)] ?? 0)}, so the cuts land on the beat.</p>}

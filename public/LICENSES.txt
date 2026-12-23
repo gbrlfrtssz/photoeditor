@@ -543,6 +543,9 @@ Used unmodified to write MP4 files. Source and licence: https://github.com/Vanil
 The AAC encoder in it is built from FFmpeg (https://ffmpeg.org), GNU Lesser General Public License 2.1 or later.
 
 ------------------------------------------------------------------------
+Barlow
+Copyright 2017 The Barlow Project Authors (https://github.com/jpt/barlow). SIL Open Font License 1.1, https://openfontlicense.org
+
 Instrument Sans and Instrument Serif
 Copyright the Instrument Sans and Instrument Serif project authors. SIL Open Font License 1.1, https://openfontlicense.org
 

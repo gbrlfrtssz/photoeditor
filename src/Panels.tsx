@@ -14,7 +14,7 @@ export function PhotoInfo({ photo }: { photo: Photo }) {
 export function AnalysisPanel({ photo, film, analysis, busy, error, onRun, onSearch }: { photo: Photo; film: string | null; analysis: Analysis | null; busy: boolean; error: string; onRun: () => void; onSearch: () => void }) {
   return (
     <div>
-      <Section title={photo.name}><PhotoInfo photo={photo} />{film && <p className="mt-1"><span className="text-dim">Shot in</span> {film}</p>}{photo.raf && <p className="mt-3 text-dim">The camera's own JPEG, with its film simulation baked in, opens first. The RAW replaces it once it is developed: more detail, a neutral look and highlights you can bring back. Switch between them above the photo. RAW decoding by LibRaw.</p>}</Section>
+      <Section title={photo.name}><PhotoInfo photo={photo} />{film && <p className="mt-1"><span className="text-dim">Shot in</span> {film}</p>}{photo.raf && <p className="mt-3 text-dim">The camera's own JPEG, with its film simulation baked in, opens first. The RAW replaces it once it is developed: more detail, a neutral look and highlights you can bring back. Switch between them over the photo. RAW decoding by LibRaw.</p>}</Section>
       {busy && <Busy>Looking at light, colour and composition…</Busy>}
       {error && <Notice bad onRetry={onRun}>{error}</Notice>}
       {!busy && !analysis && !error && <button className="btn-main" onClick={onRun}>Analyse photo</button>}
@@ -28,7 +28,7 @@ export function AnalysisPanel({ photo, film, analysis, busy, error, onRun, onSea
         </Section>
         <Section title="Strengths"><ul className="list-disc space-y-1 pl-4 marker:text-dim">{analysis.strengths.map((s) => <li key={s}>{s}</li>)}</ul></Section>
         <Section title="Editing opportunities"><ul className="space-y-3">{analysis.editing_opportunities.map((o) => <li key={o.change}><p>{o.change}</p><p className="text-dim">{o.why}</p></li>)}</ul></Section>
-        <div className="flex gap-2 border-t border-line pt-4"><button className="btn-main" onClick={onSearch}>Find references</button><button className="btn" onClick={onRun}>Analyse again</button></div>
+        <div className="flex flex-wrap gap-2 pt-3"><button className="btn-main" onClick={onSearch}>Find references</button><button className="btn" onClick={onRun}>Analyse again</button></div>
       </>}
     </div>
   )

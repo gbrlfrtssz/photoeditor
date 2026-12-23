@@ -123,9 +123,9 @@ export default function Scope({ now, was }: { now: Pixels | null; was: Pixels | 
   }, [now, was, kind, size])
   const pc = (v: number) => (v >= 0.05 ? v.toFixed(1) : '0')
   return (
-    <section aria-label="Scopes" className={`flex min-h-0 flex-col p-2 transition-[height] duration-200 sm:max-lg:h-full sm:max-lg:max-h-60 ${kind === 'vector' ? 'h-[190px] lg:h-[260px] min-[112.5rem]:h-[320px]' : 'h-[130px] lg:h-[178px] min-[112.5rem]:h-[230px]'}`}>
+    <section aria-label="Scopes" className={`flex min-h-0 flex-col p-2 transition-[height] duration-200 ${kind === 'vector' ? 'h-[290px]' : 'h-[190px]'}`}>
       <Segments label="Scope type" value={kind} options={Object.entries(NAMES) as [Kind, string][]} onChange={setKind} />
-      <div ref={box} className="relative mt-1 min-h-0 flex-1 overflow-hidden bg-raven"><canvas ref={canvas} role="img" aria-label={`${NAMES[kind]} of the edited photo`} className="absolute inset-0 size-full" /></div>
+      <div ref={box} className="relative mt-1 min-h-0 flex-1 overflow-hidden"><canvas ref={canvas} role="img" aria-label={`${NAMES[kind]} of the edited photo`} className="absolute inset-0 size-full" /></div>
       <p className="narrow num mt-1 flex justify-between gap-2 px-1 text-dim">
         <span className={now && now.black >= 1 ? 'text-powder' : ''}>Black {now ? pc(now.black) : '–'}%</span>
         {kind === 'histogram' && was && was !== now && <span className="truncate">Dashed: original</span>}{kind === 'vector' && <span className="truncate">Line: skin tones</span>}{kind === 'waveform' && <span className="truncate">Red, green, blue</span>}
