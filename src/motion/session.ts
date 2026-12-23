@@ -2,51 +2,40 @@
 import { BufferTarget, canEncodeVideo, CanvasSource, Mp4OutputFormat, Output } from 'mediabunny'
 import { ask, list, num, pick, str } from '../claude'
 import { isRaf, rafJpeg } from '../exif'
+import { fillBehind } from '../ai/fill'
+import { infer, isLoaded, load } from '../ai/net'
 import { camera, clamp, frame, prepare, Stage } from './engine'
 
 export type Move = 'forward' | 'back' | 'still' | 'left' | 'right' | 'backleft'
 export interface Settings { move: Move; distance: number; secs: number; walk: number; relief: number; wind: number; shape: 'original' | number; focus: number; pan: [number, number]; centre: [number, number] | null; tight: number }
-export interface Scene { photo: ImageBitmap; w: number; h: number; depth: Float32Array; rgb: Uint8ClampedArray; middle: number }
+export interface Scene { photo: ImageBitmap; w: number; h: number; depth: Float32Array; rgb: Uint8ClampedArray; middle: number; filled: boolean }
 /** A shot of the reel that wants to move, and the clip on its way back. */
 export interface Job { file: Blob; name: string; shot?: string; shape: 'original' | number; centre: [number, number] | null; tight: number; secs: number }
 export interface Incoming { file: File; shot?: string }
 export const START: Settings = { move: 'forward', distance: 50, secs: 3, walk: 30, relief: 100, wind: 0, shape: 'original', focus: 0.5, pan: [0, 0], centre: null, tight: 1 }
 
 // ---------- depth ----------
-const packs = () => ((self as unknown as { packs?: Record<string, string> }).packs ??= {})
-const script = (src: string) => new Promise<void>((yes, no) => { const s = document.createElement('script'); s.src = src; s.onload = () => { s.remove(); yes() }; s.onerror = () => { s.remove(); no(new Error('The depth model could not be loaded. Reload the page and try again.')) }; document.head.append(s) })
-async function unpack(keys: string[]) {
-  const text = keys.map((k) => { const v = packs()[k]; delete packs()[k]; return v }).join(''), out: BlobPart[] = [], n = 1 << 20
-  for (let i = 0; i < text.length; i += n) { const s = atob(text.slice(i, i + n)), u = new Uint8Array(s.length); for (let j = 0; j < s.length; j++) u[j] = s.charCodeAt(j); out.push(u); if ((i / n) % 4 === 3) await new Promise((r) => setTimeout(r)) }
-  return new Response(new Blob(out).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
-}
-type Net = (p: Uint8ClampedArray) => Promise<Float32Array>
-let net: Promise<Net> | null = null
-const load = (say: (t: string) => void) => (net ??= (async (): Promise<Net> => {
-  say('Loading the depth model. This happens once per visit.')
-  for (const p of ['worker', 'runtime1', 'model1', 'model2']) await script(`motion/${p}.js`)
-  const w = new Worker(URL.createObjectURL(new Blob([packs().worker], { type: 'text/javascript' })))
-  let line: Promise<unknown> = Promise.resolve()
-  const send = (m: object, t: Transferable[]) => { const r = line.then(() => new Promise<{ depth: Float32Array }>((yes, no) => {
-    w.onmessage = ({ data }) => (data.error ? no(new Error(/wasm|WebAssembly|unsafe-eval/i.test(data.error) ? 'This view does not allow the depth model to run. Try the page in Chrome or Edge.' : 'The depth of this photo could not be worked out. Try again.')) : yes(data))
-    w.onerror = () => no(new Error('The depth model stopped. Reload the page and try again.')); w.postMessage(m, t) })); line = r.catch(() => {}); return r }
-  const wasm = await unpack(['runtime1']), model = await unpack(['model1', 'model2'])
-  await send({ model, wasm }, [model, wasm])
-  return (pixels) => send({ pixels }, [pixels.buffer as ArrayBuffer]).then((r) => r.depth)
-})().catch((e) => { net = null; throw e }))
-
 export async function open3d(file: Blob, say: (t: string) => void): Promise<Scene> {
   let full: ImageBitmap
   try { full = await createImageBitmap(file instanceof File && isRaf(file) ? await rafJpeg(file) : file) } catch { throw new Error('This photo could not be opened. Use JPG, PNG, WebP or RAF.') }
   const k = Math.min(1, 2400 / Math.max(full.width, full.height)), photo = await createImageBitmap(full, { resizeWidth: Math.round(full.width * k), resizeHeight: Math.round(full.height * k), resizeQuality: 'high' })
   full.close()
-  const run = await load(say)
+  if (!isLoaded('depth')) say('Loading the depth model. This happens once per visit.')
+  await load('depth')
   say('Working out the depth…')
   const c = new OffscreenCanvas(518, 518), x = c.getContext('2d')!; x.imageSmoothingQuality = 'high'; x.drawImage(photo, 0, 0, 518, 518)
-  const raw = await run(x.getImageData(0, 0, 518, 518).data)
+  const p = x.getImageData(0, 0, 518, 518).data, n = 518 * 518, t = new Float32Array(3 * n), mean = [0.485, 0.456, 0.406], std = [0.229, 0.224, 0.225]
+  for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) t[k * n + i] = (p[i * 4 + k] / 255 - mean[k]) / std[k]
+  const [raw] = await infer('depth', { 0: [t, [1, 3, 518, 518]] })
   await new Promise((r) => setTimeout(r, 20))
-  const s = prepare(photo, raw) as Omit<Scene, 'middle'>, sorted = Float32Array.from(s.depth).sort()
-  return { ...s, middle: sorted[sorted.length >> 1] }
+  const s = prepare(photo, raw) as Omit<Scene, 'middle' | 'filled'> & { low: Float32Array; seen: Float32Array; plain: ImageData; back: ImageData }
+  let filled = true
+  if (s.seen.some((v) => v > 0)) {
+    say(isLoaded('fill') ? 'Painting what is behind…' : 'Loading the model that paints the background…')
+    try { await load('fill'); say('Painting what is behind…'); s.back = await fillBehind(s.plain, s.back, s.depth, s.low, s.seen) } catch { filled = false /* the simple fill from the edges stays */ }
+  }
+  const sorted = Float32Array.from(s.depth).sort()
+  return { ...s, filled, middle: sorted[sorted.length >> 1] }
 }
 
 // ---------- wind ----------

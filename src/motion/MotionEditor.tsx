@@ -115,7 +115,7 @@ export default function MotionEditor({ shown, job, openPhoto, onReel }: { shown:
         <div ref={box} className="relative grid min-h-0 place-items-center overflow-hidden bg-stage max-lg:h-[min(60vh,520px)]">
           <canvas ref={canvas} aria-label="The moving photo" className={`touch-none ${scene ? '' : 'hidden'} ${tool ? 'cursor-none' : cropped ? 'cursor-grab' : ''}`} {...hand} />
           <div ref={ring} className="pointer-events-none absolute hidden -translate-1/2 rounded-full border-2 border-white mix-blend-difference" />
-          {!scene && !busy && <div className="max-w-md p-6 text-center"><h2 className="text-xl font-semibold">Make a photo move</h2><p className="mt-1 text-dim">The page works out how deep the scene is and walks a camera through it, for up to 3 seconds. The first photo takes longer, while the depth model loads (31 MB).</p>
+          {!scene && !busy && <div className="max-w-md p-6 text-center"><h2 className="text-xl font-semibold">Make a photo move</h2><p className="mt-1 text-dim">The page works out how deep the scene is and walks a camera through it, for up to 3 seconds. The first photo takes longer, while the depth model loads (40 MB).</p>
             <div className="mt-4 flex flex-wrap justify-center gap-2">{openPhoto && <button className="btn-main" onClick={mine}>Use the photo from the Photo tab</button>}<button className={openPhoto ? 'btn' : 'btn-main'} onClick={() => input.current?.click()}>Open a photo</button></div>{error && <div className="mt-4 text-left"><Notice bad>{error}</Notice></div>}</div>}
           {(busy || part !== null) && <div className="absolute inset-x-0 bottom-0 bg-raven/90 px-4 py-3">{part === null ? <Busy>{busy}</Busy> : <div role="status"><div className="h-1 bg-line"><div className="h-full bg-powder" style={{ width: `${part * 100}%` }} /></div><p className="mt-2 flex justify-between"><span className="num text-dim">Filming, {Math.round(part * 100)}%</span><button className="link" onClick={() => stop.current?.abort()}>Stop</button></p></div>}</div>}
         </div>
@@ -123,6 +123,7 @@ export default function MotionEditor({ shown, job, openPhoto, onReel }: { shown:
           {scene && error && <div className="mb-4"><Notice bad>{error}</Notice></div>}
           <Section title="Camera">
             <div role="radiogroup" aria-label="Camera" className="grid grid-cols-3 gap-1.5">{MOVES.map(([k, n, d]) => <button key={k} role="radio" aria-checked={s.move === k} disabled={!scene} onClick={() => set({ move: k }, true)} className={`grid justify-items-center gap-1 rounded-[5px] border px-1 py-2.5 leading-tight disabled:opacity-45 ${s.move === k ? 'border-powder bg-raised text-powder' : 'border-transparent bg-raised hover:bg-[#383838]'}`}><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={d} /></svg>{n}</button>)}</div>
+            {scene && !scene.filled && <p className="mt-2 text-dim">The model that paints the background could not run here, so the edges behind near things are softer.</p>}
             {why && <p className="mt-2 text-dim">{why}</p>}
             <div className="mt-3">
               <Slider label="Distance" value={s.distance} min={0} max={100} reset={50} onChange={(distance) => set({ distance })} />
@@ -145,7 +146,7 @@ export default function MotionEditor({ shown, job, openPhoto, onReel }: { shown:
             {cropped && <p className="mt-2 text-dim">Drag the photo to choose the crop.</p>}
             <label className="mt-3 flex items-center gap-2"><input type="checkbox" className="accent-powder" checked={showDepth} onChange={(e) => setShowDepth(e.target.checked)} />Show the depth</label>
           </Section>
-          <Section title="Photo"><div className="flex flex-wrap gap-2">{openPhoto && <button className="btn" disabled={wait} onClick={mine}>Use the Photo tab again</button>}<button className="btn" disabled={wait} onClick={() => input.current?.click()}>Open another</button></div><p className="mt-3 text-dim">Depth by Depth Anything V2 Small (Apache 2.0).</p></Section>
+          <Section title="Photo"><div className="flex flex-wrap gap-2">{openPhoto && <button className="btn" disabled={wait} onClick={mine}>Use the Photo tab again</button>}<button className="btn" disabled={wait} onClick={() => input.current?.click()}>Open another</button></div><p className="mt-3 text-dim">Depth by Depth Anything V2 Small, background by MI-GAN.</p></Section>
         </aside>
       </div>
       {over && <div className="pointer-events-none fixed inset-0 z-50 grid place-items-center bg-black/60"><p className="rounded-lg border border-powder bg-panel px-6 py-4 text-lg font-semibold">Drop the photo to animate it</p></div>}

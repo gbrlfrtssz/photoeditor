@@ -60,9 +60,11 @@ function prepare(photo, raw) {
   let d = resize(raw, 518, 518, w, h).map((v) => clamp((v - lo) / (hi - lo || 1)))
   // Edges come out soft. Each soft pixel is given to the nearer or the farther side, a little in favour of the nearer.
   for (let k = 0; k < 2; k++) { const a = extreme(d, w, h, 1 + k, false), b = extreme(d, w, h, 1 + k, true); d = d.map((v, i) => (b[i] - a[i] > 0.07 ? (v - a[i] > (b[i] - a[i]) * 0.26 ? b[i] : a[i]) : v)) }
-  const R = Math.round(LONG * 0.045), low = extreme(d, w, h, R, false), wide = extreme(d, w, h, 2 * R, false), near2 = extreme(d, w, h, 3, true)
+  const R = Math.round(LONG * 0.045), low = extreme(d, w, h, R, false), wide = extreme(d, w, h, 2 * R, false), near2 = extreme(d, w, h, 5, true)
   const hole = new Float32Array(n), ok = new Float32Array(n)
   for (let i = 0; i < n; i++) { hole[i] = d[i] - low[i] > 0.09 ? 1 : 0; ok[i] = hole[i] || d[i] - wide[i] > 0.12 || near2[i] - d[i] > 0.06 ? 0 : 1 }
+  const seen = extreme(Float32Array.from(hole, (v, i) => (v || near2[i] - d[i] > 0.06 ? 1 : 0)), w, h, 2, true)
+  for (let i = 0; i < n; i++) if (seen[i]) ok[i] = 0
   // Per vertex: whether the relief may tear here, and whether this pixel lies just outside a nearer thing and so carries a trace of its colour.
   const a1 = extreme(d, w, h, 1, false), b1 = extreme(d, w, h, 1, true), edge = new Float32Array(n * 2)
   for (let i = 0; i < n; i++) { edge[i * 2] = clamp((b1[i] - a1[i] - 0.07) / 0.07); edge[i * 2 + 1] = clamp((near2[i] - d[i] - 0.06) / 0.08) }
@@ -70,11 +72,11 @@ function prepare(photo, raw) {
   x.imageSmoothingQuality = 'high'; x.drawImage(photo, 0, 0, w, h)
   const px = x.getImageData(0, 0, w, h), src = new Float32Array(n * 4)
   for (let i = 0; i < n; i++) { src[i * 4] = px.data[i * 4]; src[i * 4 + 1] = px.data[i * 4 + 1]; src[i * 4 + 2] = px.data[i * 4 + 2]; src[i * 4 + 3] = d[i] }
-  const back = fill(src, ok, w, h, 4), img = new Uint8ClampedArray(n * 4), d2 = new Float32Array(n)
+  const some = ok.some(Boolean), back = fill(src, some ? ok : Float32Array.from(ok, () => 1), w, h, 4), img = new Uint8ClampedArray(n * 4), d2 = new Float32Array(n)
   for (let i = 0; i < n; i++) { const use = hole[i] || (near2[i] - d[i] > 0.06); for (let k = 0; k < 3; k++) img[i * 4 + k] = use ? back[i * 4 + k] : px.data[i * 4 + k]; img[i * 4 + 3] = 255; d2[i] = use ? Math.min(d[i], back[i * 4 + 3]) : d[i] }
   // Tear only where the layer behind really holds what lies next to the edge. Between two petals it does not, so there the relief stretches instead, unless the step is a large one.
   for (let i = 0; i < n; i++) { const far = (v, step) => Math.max(1 - clamp((v - d2[i] - 0.03) / 0.07), clamp((step - 0.18) / 0.12)); edge[i * 2] *= far(a1[i], b1[i] - a1[i]); edge[i * 2 + 1] *= far(d[i], near2[i] - d[i]) }
-  return { photo, w, h, depth: d, depth2: d2, edge, ok, back: new ImageData(img, w, h), rgb: px.data }
+  return { low, seen, plain: px, photo, w, h, depth: d, depth2: d2, edge, ok, back: new ImageData(img, w, h), rgb: px.data }
 }
 
 const VS = `#version 300 es
@@ -219,4 +221,4 @@ function frame(scene, s) {
   const pan = s.centre ? [clamp((s.centre[0] - 0.5) * A * zoom, -free[0], free[0]), clamp((0.5 - s.centre[1]) * zoom, -free[1], free[1])] : [s.pan[0] * free[0], s.pan[1] * free[1]]
   return { zoom, crop, pan, free, aspect: want }
 }
-export { prepare, Stage, camera, frame, clamp }
+export { fill, prepare, Stage, camera, frame, clamp }
