@@ -418,7 +418,7 @@ function Trim({ file, busy, onUse, onCancel }: { file: File; busy: boolean; onUs
     {long > 0 && <div className="mt-2">
       <Slider label="Start" value={from} min={0} max={Math.max(0.1, long - 1)} step={0.05} reset={0} onChange={(v) => { touched.current = true; setFrom(v); if (to < v + 1) setTo(Math.min(long, v + 1)); show(v) }} />
       <Slider label="End" value={to} min={Math.min(1, long)} max={long} step={0.05} reset={long} onChange={(v) => { touched.current = true; setTo(v); if (from > v - 1) setFrom(Math.max(0, v - 1)); show(v) }} />
-      <p className="num mt-1 text-dim">{(to - from).toFixed(1)} s{to - from > 60 ? '. Only the first minute is used.' : ''} {note}</p></div>}
+      <p className="num mt-1 text-dim">{(to - from).toFixed(1)} s.{to - from > 60 ? ' Only the first minute is used.' : ''} {note}</p></div>}
     <div className="mt-3 flex gap-2"><button className="btn-main" disabled={busy || bad || !long} onClick={() => onUse(from, to)}>Use this part</button><button className="btn" onClick={onCancel}>Cancel</button></div>
   </div>
 }
