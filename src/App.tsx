@@ -5,7 +5,7 @@ import { Head, Icon, IconButton, Shortcuts, Side, Spaces, Tabs, type Space } fro
 import { MAX_REFS, neutral, same } from './config'
 import { CurveBar, MaskBar, Tune, TOOLS, type Tool } from './Dock'
 import { RefStrip, Strip, recipeLooks, type Look } from './Looks'
-import { canSave, hasAI, PUBLIC, save, useAI } from './open'
+import { canSave, hasAI, plain, PUBLIC, save, useAI } from './open'
 import { calm, narrow, nudge, PencilLayer } from './pencil'
 import { AnalysisPanel, ReferencePanel } from './Panels'
 import Recipes, { RecipePanel } from './Recipes'
@@ -221,7 +221,7 @@ export default function App() {
       if (first) { setRefId(r.id); setTool('References'); setActive((a) => (a.startsWith('r:') ? NONE : a)) }
       await task(`dir-${r.id}`, async () => {
         let reading: Reading | null = null, ai_error = ''
-        try { reading = await readStyle(photo.blob, r.blob, photo.measured, r.measured) } catch (e) { ai_error = PUBLIC && !hasAI() ? 'Open this page while signed in to Claude to add that.' : (e as Error).message }
+        try { reading = await readStyle(photo.blob, r.blob, photo.measured, r.measured) } catch (e) { ai_error = PUBLIC && plain ? '' : PUBLIC && !hasAI() ? 'Open this page while signed in to Claude to add that.' : (e as Error).message }
         if (visit.current !== at) throw new Error('left')
         const add = reading && extras(reading)
         const s = await run<{ config: Config; report: Report }>('solve', { id: r.id, transfer: reading?.transfer, extras: add?.set, ignore: reading?.scene_only_colours })
@@ -454,7 +454,7 @@ function Start({ over, adding, error, spaces, back, fly, onGone, onOpen }: { ove
       <div className="hero">
         <h1>{over ? <>Let go<br />to open</> : busy ? <>Opening<br />your photos</> : <>Drop your<br />photos</>}</h1>
         <div className="act">
-          <p>One or many. Fujifilm RAF, JPG, PNG or WebP. {PUBLIC ? 'No account needed. Your photos stay in this browser; only if you are signed in to Claude and use an AI tool does a smaller copy go to Claude.' : 'They stay in this browser; a smaller copy of each photo you open goes to Claude for the analysis.'}</p>
+          <p>One or many. Fujifilm RAF, JPG, PNG or WebP. {PUBLIC && plain ? 'No account needed. Your photos and videos stay in this browser.' : PUBLIC ? 'No account needed. Your photos stay in this browser; only if you are signed in to Claude and use an AI tool does a smaller copy go to Claude.' : 'They stay in this browser; a smaller copy of each photo you open goes to Claude for the analysis.'}</p>
           <div className="go">{busy ? <span className="busy-bar w-60" role="status" aria-label="Opening your photos" /> : <><button className="btn-main !px-6 !py-3" onClick={onOpen}>Choose photos</button>{back && <button className="quiet" onClick={back}>Back to your photos</button>}</>}</div>
           {error && <Notice bad>{error}</Notice>}
         </div>

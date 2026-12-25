@@ -32,6 +32,8 @@ They run on the viewer's computer, single-threaded WebAssembly, and load on firs
 
 `ai-models/caption_model.py` and `ai-models/pack_captions.py` make the caption model; its worker is `photo-motion/build/hear-worker.js`. `npx vite build --mode reels --outDir dist-reels` builds the reel workspace on its own.
 
+`scripts/pages.sh` builds the public version, without Claude, and puts it on the `gh-pages` branch for GitHub Pages.
+
 `ai-models/convert.py` turns the original PyTorch weights into ONNX and `ai-models/compress_weights.py` stores the weights in 8 bits while the maths stays in full precision. `photo-motion/build/nets-worker.js` is the worker source (bundled with esbuild into `public/ai/worker.js`).
 
 ## Photo motion (`photo-motion/`)

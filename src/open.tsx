@@ -10,7 +10,8 @@ if (PUBLIC) sampleReady.then((s) => { if (s) { ai = true; tell.forEach((f) => f(
 export const hasAI = () => ai
 export function useAI() { const [v, set] = useState(ai); useEffect(() => { const f = () => set(ai); f(); tell.add(f); return () => { tell.delete(f) } }, []); return v }
 
-const plain = !(window as unknown as { claude?: unknown }).claude, born = performance.now()
+/** Outside claude.ai, such as on GitHub Pages: files download the normal way and there is no Claude to sign in to. */
+export const plain = !(window as unknown as { claude?: unknown }).claude, born = performance.now()
 /** Null can take a minute to arrive on a shared page, so the wait ends a few seconds after the page opened. */
 const saver = () => (PUBLIC ? Promise.race([downloadsReady, new Promise<null>((y) => setTimeout(() => y(null), Math.max(300, 6000 - (performance.now() - born))))]) : downloadsReady)
 export interface Kept { name: string; data: Blob }
