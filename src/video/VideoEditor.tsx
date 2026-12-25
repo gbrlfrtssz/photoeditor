@@ -231,7 +231,7 @@ export default function VideoEditor({ spaces, keysButton, shots, fileOf, shown, 
     const now = live.current.reel, more = { fx: now.fx || (style ? Math.max(35, style.effects) : 60), caps: style ? { ...now.caps, look: style.caps } : now.caps }
     edit((r) => { const n = { ...r, ...more }; return Object.values(n.said).some((w) => w.length) ? tighten(n, grid(n, live.current.music)) : n }, 'make')
     setBoard(null); setTab('create')
-    if (p.animate || move3d) { await queue.current; await animate() }
+    if (MOTION && (p.animate || move3d)) { await queue.current; await animate() }
   })
   const quick = () => work('Cutting…', async () => {
     const m = sounding() ?? live.current.music ?? await makeTrack(KITS[0]), files = live.current.media.filter((m) => !m.still), secs = Number(seconds), t = tint()
@@ -418,7 +418,7 @@ export default function VideoEditor({ spaces, keysButton, shots, fileOf, shown, 
               </Section>
               {!ai ? <Section title="Make another cut">
                 <Segments label="Length" value={seconds} options={[['0', 'Auto'], ['10', '10 s'], ['15', '15 s'], ['20', '20 s'], ['30', '30 s']]} onChange={setSeconds} />
-                <label className="mt-2 flex items-center gap-2"><input type="checkbox" className="accent-powder" checked={move3d} onChange={(e) => setMove3d(e.target.checked)} />Make the photos move in 3D</label>
+                {MOTION && <label className="mt-2 flex items-center gap-2"><input type="checkbox" className="accent-powder" checked={move3d} onChange={(e) => setMove3d(e.target.checked)} />Make the photos move in 3D</label>}
                 <button className="btn-main mt-3 w-full py-2" disabled={!media.length || !!busy} onClick={() => create()}>Make a new storyboard</button>
                 <button className="btn mt-2 w-full" disabled={!media.length || !!busy} onClick={quick}>Quick cut</button>
                 <p className="mt-2 text-dim">The new reel replaces the one you have, and Undo brings it back.</p>
@@ -433,7 +433,7 @@ export default function VideoEditor({ spaces, keysButton, shots, fileOf, shown, 
                     <button className="btn mt-4 w-full" disabled={!!busy} onClick={() => create(tips.tips.map((t) => `${t.title}: ${t.text}`).join(' '))}>Remake the reel with this feedback</button></div>}
                 </> : <>
                   <div className="mt-3"><span className="text-dim">Length</span><Segments label="Length" value={seconds} options={[['0', 'Auto'], ['10', '10 s'], ['15', '15 s'], ['20', '20 s'], ['30', '30 s']]} onChange={setSeconds} /></div>
-                  <label className="mt-2 flex items-center gap-2"><input type="checkbox" className="accent-powder" checked={move3d} onChange={(e) => setMove3d(e.target.checked)} />Make the photos move in 3D</label>
+                  {MOTION && <label className="mt-2 flex items-center gap-2"><input type="checkbox" className="accent-powder" checked={move3d} onChange={(e) => setMove3d(e.target.checked)} />Make the photos move in 3D</label>}
                   <button className="btn-main mt-3 w-full py-2" disabled={!media.length || !!busy} onClick={() => create()}>Make a new storyboard</button>
                   <button className="btn mt-2 w-full" disabled={!media.length || !!busy} onClick={quick}>{ref ? 'Copy only its cuts, without AI' : 'Quick cut, without AI'}</button>
                   <p className="mt-2 text-dim">{media.length ? 'Claude follows both Technique and Idea. You see the storyboard first. The new reel replaces the one you have, and Undo brings it back.' : 'Add photos first.'}</p>
@@ -444,13 +444,13 @@ export default function VideoEditor({ spaces, keysButton, shots, fileOf, shown, 
             {tab === 'look' && <>
               <Section title="Look">
                 <Pick label="Film recipe" value={reel.look} options={[['', 'None, as the files are'], ...(refs.length || sheet || reel.look === REFERENCE ? [[REFERENCE, 'Colours of the style video'] as [string, string]] : []), ...[...RECIPES, ...SIMS].map((r) => [r.name, r.name] as [string, string])]} onChange={(look) => { if (look === REFERENCE) colours.current = refs[0]?.colours ?? (sheet?.colours ? asBlob(sheet.colours) : colours.current); edit((r) => ({ ...r, look })); relook(look) }} />
-                <p className="mt-2 text-dim">Goes on every photo. Clips, moving photos, and photos brought from the Photo tab, stay as they are.</p>
+                <p className="mt-2 text-dim">Goes on every photo. Clips{MOTION && ', moving photos,'} and photos brought from the Photo tab{MOTION && ','} stay as they are.</p>
                 <label className="mt-3 flex items-center gap-2"><input type="checkbox" className="accent-powder" checked={reel.pulse} onChange={(e) => edit((r) => ({ ...r, pulse: e.target.checked }))} />Small bump on every beat</label>
               </Section>
-              <Section title="Moving photos">
+              {MOTION && <Section title="Moving photos">
                 <p className="mb-2 text-dim">Turns the photos into short filmed shots, with depth, a walking camera and wind on green plants. Up to 3 seconds each.</p>
                 <button className="btn" disabled={!!busy || !reel.shots.some(isPhoto)} onClick={() => work('Loading the depth model…', animate)}>Make all photos move</button>
-              </Section>
+              </Section>}
             </>}
             {tab === 'shot' && (shot && file ? <>
               <Section title={`Shot ${index + 1} of ${reel.shots.length}`}>
@@ -469,9 +469,9 @@ export default function VideoEditor({ spaces, keysButton, shots, fileOf, shown, 
                 {file.kind === 'clip' && g.time(at[index + 1]) - g.time(at[index]) > file.duration - shot.from + 0.05 && <div className="mt-2"><Notice>The clip ends before the shot does, so its last picture holds. Make the shot shorter, or start the clip earlier.</Notice></div>}
                 {file.kind === 'clip' && !file.still && <label className="mt-3 flex items-center gap-2"><input type="checkbox" className="accent-powder" checked={file.ai} onChange={(e) => setMedia(media.map((m) => (m.id === file.id ? { ...m, ai: e.target.checked } : m)))} />Made with AI</label>}
               </Section>
-              {(file.kind === 'photo' || file.still) && <Section title="Moving photo">
+              {MOTION && (file.kind === 'photo' || file.still) && <Section title="Moving photo">
                 <p className="mb-2 text-dim">{file.still ? 'This photo moves in 3D.' : 'Walk into the photo, step back, slide sideways, or let the wind move its flowers.'}</p>
-                <div className="flex flex-wrap gap-2"><button className="btn" disabled={!!busy || !MOTION} title={MOTION ? undefined : 'Motion is off for now'} onClick={inMotion}>{file.still ? 'Change the movement' : 'Make it move in 3D'}</button>{file.still && <button className="btn" onClick={back}>Back to the still photo</button>}</div>
+                <div className="flex flex-wrap gap-2"><button className="btn" disabled={!!busy} onClick={inMotion}>{file.still ? 'Change the movement' : 'Make it move in 3D'}</button>{file.still && <button className="btn" onClick={back}>Back to the still photo</button>}</div>
               </Section>}
               <Section title="Arrange"><div className="flex flex-wrap gap-2">
                 <button className="btn" disabled={!index} onClick={() => shift(-1)}>Move earlier</button><button className="btn" disabled={index === reel.shots.length - 1} onClick={() => shift(1)}>Move later</button>

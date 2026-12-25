@@ -35,8 +35,8 @@ with sync_playwright() as p:
     ui.refs(pg);pg.get_by_label('Search for references').fill('misty lake');pg.keyboard.press('Enter');pg.wait_for_timeout(400);shot('refs');print('refs',words(pg),pg.locator('.layer a.link').all_inner_texts())
     t=time.time();pg.set_input_files('input[aria-label="Choose reference photos"]','/tmp/ph/astronaut.jpg');pg.wait_for_timeout(500);idle(pg,60);ui.settle(pg);pg.wait_for_timeout(500);ui.reference(pg);pg.get_by_text('What changed on your photo').wait_for(timeout=60000);print('reference %.0fs'%(time.time()-t),words(pg));shot('ref')
     ui.shut(pg);B('Export').locator('visible=true').click();B('Export JPG').click();pg.locator('[aria-label="Ready to save"]').wait_for(timeout=60000);pg.wait_for_timeout(500);shot('saved');print('save',pg.locator('[aria-label="Ready to save"]').inner_text(),pg.locator('[aria-label="Ready to save"] img').evaluate('e=>e.naturalWidth'));B('Back to editing').click()
-    print('Motion off',pg.get_by_role('button',name='Motion',exact=True).first.is_disabled())
-    if name=='desk' and pg.get_by_role('button',name='Motion',exact=True).first.is_enabled():
+    print('Motion buttons',pg.get_by_role('button',name='Motion',exact=True).count())
+    if name=='desk' and pg.get_by_role('button',name='Motion',exact=True).count():
       pg.get_by_role('button',name='Motion',exact=True).first.click();pg.get_by_role('radio',name='Walk forward').wait_for(timeout=200000);until(pg,"!document.querySelector('main:not([hidden]) [role=radio]').disabled");idle(pg);pg.wait_for_timeout(500);print('motion',words(pg),alert(pg));shot('motion')
     print('errors',pg.errs,'width',pg.evaluate('document.documentElement.scrollWidth'))
     pg=page(SLOW,w,h,**k);B=lambda n:pg.get_by_role('button',name=n,exact=True)

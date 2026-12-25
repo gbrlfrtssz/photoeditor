@@ -1,5 +1,6 @@
 /* Claude as the editor: it looks at everything once and returns an edit plan. The page checks the plan and builds it. */
 import { ask, list, num, pick, str, strs } from '../claude'
+import { MOTION } from '../chrome'
 import { contactSheet } from './media'
 import { RECIPES, SIMS } from '../recipeData'
 import { CAP_LOOKS } from './captions'
@@ -47,7 +48,7 @@ shots, in playing order:
 - x, y: where the subject is, 0-100 of the picture's width and height. This decides the crop, so look carefully. zoom: 1 to 2.
 - motion: ${id(MOTIONS).join(', ')}. enter: ${id(ENTERS).join(', ')}. Mostly cut; use the others as accents, at most one in four, unless they ask for more.
 words: lines on screen. text: at most 8 words each, in the language they wrote their instructions in, or of their quoted text, otherwise in English. If they give exact text, use it exactly. If they want no text, return none. If they ask for something technical about the photos, use only the camera settings listed above and never invent any. shot: index in shots where it appears, from 0. shots: how many shots it stays, at least 1.5 seconds. style: ${id(STYLES).join(', ')}, the same for all lines. anim: ${id(ANIMS).join(', ')}. place: ${id(PLACES).join(', ')}, away from the subject. Lines never overlap in time.
-music_start: the second of their own track to start at, only if they say so, otherwise null. look: the name of a film recipe only if they ask for one, exactly one of ${JSON.stringify([...RECIPES, ...SIMS].map((x) => x.name))}, otherwise null. pulse: true or false if they say whether pictures should bump on the beat, otherwise null. animate: true only if they ask for photos that move by themselves, in 3D or like filmed video, otherwise false.
+music_start: the second of their own track to start at, only if they say so, otherwise null. look: the name of a film recipe only if they ask for one, exactly one of ${JSON.stringify([...RECIPES, ...SIMS].map((x) => x.name))}, otherwise null. pulse: true or false if they say whether pictures should bump on the beat, otherwise null. animate: ${MOTION ? 'true only if they ask for photos that move by themselves, in 3D or like filmed video, otherwise false' : 'always false. Photos cannot move in 3D here; if they ask for that, say so in why'}.
 scenes: 0 to 3 generated clips that would lift the reel and that they can make in an AI video tool, only if the reel gains from it or they ask for one. prompt: in English, one place, one action, light, time of day. Nobody in it may be the photographer. seconds: 3 to 6. before: the index in shots it goes in front of. The reel must also work without them.
 caption: the Instagram post text, natural and short, in the language of the reel. No invented facts about places, dates or gear. tags: 3 to 6 hashtags without #. music: one sentence on what kind of track suits it. why: two or three sentences on your choices, in the language they wrote in, saying plainly if some instruction could not be followed and why.
 
