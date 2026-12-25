@@ -16,9 +16,11 @@ export const IconButton = ({ icon, label, keys, className = '', ...p }: { icon: 
 )
 
 export type Space = 'photo' | 'motion' | 'video'
+/** Motion is switched off for now, with all its code kept. To bring it back, make this true, or build with VITE_MOTION=on. */
+export const MOTION = import.meta.env.VITE_MOTION === 'on'
 /** The three workspaces. Every screen has them in the same place. */
 export const Spaces = ({ now, onGo }: { now: Space; onGo: (s: Space) => void }) => (
-  <nav aria-label="Workspace" className="spaces">{([['photo', 'Photo'], ['motion', 'Motion'], ['video', 'Video']] as const).map(([v, n]) => <button key={v} aria-current={now === v ? 'page' : undefined} onClick={() => onGo(v)}>{n}</button>)}</nav>
+  <nav aria-label="Workspace" className="spaces">{([['photo', 'Photo'], ['motion', 'Motion'], ['video', 'Video']] as const).map(([v, n]) => <button key={v} disabled={v === 'motion' && !MOTION} title={v === 'motion' && !MOTION ? 'Motion is off for now' : undefined} aria-current={now === v ? 'page' : undefined} onClick={() => onGo(v)}>{n}</button>)}</nav>
 )
 export const Head = ({ left, spaces, children }: { left: ReactNode; spaces: ReactNode; children: ReactNode }) => <header className="head"><div>{left}</div>{spaces}<div>{children}</div></header>
 /** The row under every workspace: a button at each end and the tools between them. */

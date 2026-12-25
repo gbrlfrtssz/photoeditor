@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent, type PointerEvent as PE, type ReactNode } from 'react'
 import { Slider } from '../Adjust'
-import { Head, IconButton, Segments, Side, Tabs } from '../chrome'
+import { MOTION, Head, IconButton, Segments, Side, Tabs } from '../chrome'
 import { narrow, nudge } from '../pencil'
 import type { Shot as RollShot } from '../Roll'
 import { save as keep, useAI, hasAI } from '../open'
@@ -471,7 +471,7 @@ export default function VideoEditor({ spaces, keysButton, shots, fileOf, shown, 
               </Section>
               {(file.kind === 'photo' || file.still) && <Section title="Moving photo">
                 <p className="mb-2 text-dim">{file.still ? 'This photo moves in 3D.' : 'Walk into the photo, step back, slide sideways, or let the wind move its flowers.'}</p>
-                <div className="flex flex-wrap gap-2"><button className="btn" disabled={!!busy} onClick={inMotion}>{file.still ? 'Change the movement' : 'Make it move in 3D'}</button>{file.still && <button className="btn" onClick={back}>Back to the still photo</button>}</div>
+                <div className="flex flex-wrap gap-2"><button className="btn" disabled={!!busy || !MOTION} title={MOTION ? undefined : 'Motion is off for now'} onClick={inMotion}>{file.still ? 'Change the movement' : 'Make it move in 3D'}</button>{file.still && <button className="btn" onClick={back}>Back to the still photo</button>}</div>
               </Section>}
               <Section title="Arrange"><div className="flex flex-wrap gap-2">
                 <button className="btn" disabled={!index} onClick={() => shift(-1)}>Move earlier</button><button className="btn" disabled={index === reel.shots.length - 1} onClick={() => shift(1)}>Move later</button>

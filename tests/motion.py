@@ -1,4 +1,4 @@
-# The Motion workspace and moving photos in the reel. Slow without a graphics card. Needs /tmp/ph and /home/claude/raw/xt4.RAF.
+# Motion is off: build with VITE_MOTION=on first. The Motion workspace and moving photos in the reel. Slow without a graphics card. Needs /tmp/ph and /home/claude/raw/xt4.RAF.
 import sys;sys.path.insert(0,'/home/claude/web-app/tests');import ui as U
 src=open('/home/claude/web-app/tests/video.py').read();src=src.replace("p.chromium.launch(args=[","p.chromium.launch(args=['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader',").replace("return {main_subject","if(p.includes('moving a virtual camera'))return {move:'still',distance:30,walk:10,wind:40,things:[{x:26,y:19,w:45,h:66}],why:'Só uma brisa.'};return {main_subject")
 exec(src[:src.index("  B('Video').click()")]+"""
