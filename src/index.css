@@ -6,7 +6,7 @@
 @font-face { font-family: 'Instrument Sans Variable'; font-weight: 400 700; font-stretch: 75% 100%; font-display: swap; src: url('@fontsource-variable/instrument-sans/files/instrument-sans-latin-wdth-normal.woff2') format('woff2'); }
 @font-face { font-family: 'Instrument Serif'; font-style: italic; font-weight: 400; font-display: swap; src: url('@fontsource/instrument-serif/files/instrument-serif-latin-400-italic.woff2') format('woff2'); }
 
-/* Raven carries the photo, powder is the daylight of the start screens and what is active, pop is only ever the pencil (and errors).
+/* Raven carries the photo, powder is the daylight of the start screens and what is active, pop is only ever the frame that comes after: the mark in the logo and around what is chosen (and errors).
    Every surface around a photo is a neutral grey on purpose: a tinted surround changes how you judge colour. */
 @theme {
   --font-sans: 'Barlow', system-ui, sans-serif;
@@ -154,6 +154,12 @@
   .blue .spaces { justify-content: center; }
   .blue .hero { display: flex; justify-content: space-between; align-items: center; gap: 24px 48px; flex-wrap: wrap; }
   .blue h1 { font-weight: 500; font-size: clamp(46px, min(11.5vw, 23vh), 210px); line-height: 0.92; letter-spacing: -0.035em; }
+  /* The name, with its frame after it: the same letters in red outline, a step behind. */
+  .blue .word { position: relative; z-index: 0; font-weight: 600; font-size: clamp(60px, min(19.2vw, 40vh), 380px); line-height: 0.86; letter-spacing: -0.045em; margin-left: -0.03em; white-space: nowrap; width: max-content; }
+  .blue .word::before { content: attr(data-t); position: absolute; inset: 0; z-index: -1; color: transparent; -webkit-text-stroke: clamp(1.5px, 0.2vw, 3.5px) var(--color-pop); transform: translate(0.05em, 0.07em); animation: after 0.9s var(--ease-out) both; }
+  .blue h2 { font-weight: 500; font-size: clamp(28px, 3.4vw, 60px); line-height: 1; letter-spacing: -0.025em; }
+  .blue .top { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; }
+  .brand { display: inline-flex; align-items: center; gap: 9px; font-weight: 600; font-size: 21px; letter-spacing: -0.03em; }
   .blue .act { max-width: 22rem; color: var(--color-dim); }
   .blue .go { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 16px 0 8px; color: var(--color-ink); }
   .blue .busy-bar { background: #8fb2cc; }
@@ -187,8 +193,7 @@
   .pop, .blue { color-scheme: light; }
   .pop { --color-ink: #131313; --color-raven: #fff; --color-dim: #5c5c5c; --color-raised: #ececec; --color-line: #d5d5d5; --color-powder: #2c5f82; --color-panel: #fff; position: absolute; z-index: 40; top: 100%; right: 20px; width: 330px; padding: 20px; border-radius: 4px; background: #fff; color: #131313; box-shadow: 0 24px 70px rgb(0 0 0 / 0.55); }
 
-  .pencil { position: fixed; left: 0; top: 0; z-index: 70; pointer-events: none; overflow: visible; opacity: 0; }
-  .pencil path { fill: none; stroke: var(--color-pop); stroke-width: 4; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+  .pencil { position: fixed; left: 0; top: 0; z-index: 70; pointer-events: none; opacity: 0; border: 3px solid var(--color-pop); }
 
   .rise { animation: rise 0.16s ease-out; }
   .toast { animation: toast 1.9s ease-out forwards; }
@@ -227,6 +232,7 @@
     .layer > .top { grid-template-columns: 1fr auto; gap: 6px 12px; padding: 12px 16px; }
     .layer > .top form, .layer > .top > .find { grid-row: 2; grid-column: 1 / -1; }
     .blue { grid-template-rows: auto auto 1fr; padding-top: 6px; }
+    .brand span { display: none; }
     .steps { grid-template-columns: 1fr 1fr; align-content: center; }
     .steps.three { grid-template-columns: 1fr; }
     .steps.reel-steps { gap: 30px; }
@@ -236,6 +242,7 @@
   }
 }
 
+@keyframes after { from { transform: none; opacity: 0; } }
 @keyframes rise { from { opacity: 0; transform: translateY(4px); } }
 @keyframes toast { 0% { opacity: 0; } 8%, 78% { opacity: 1; } 100% { opacity: 0; } }
 @keyframes sweep { to { transform: translateX(350%); } }

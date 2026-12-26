@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import Adjust from './Adjust'
 import { EDIT_STEPS, Steps } from './art'
-import { Head, Icon, IconButton, Shortcuts, Side, Spaces, Tabs, type Space } from './chrome'
+import { Logo, Head, Icon, IconButton, Shortcuts, Side, Spaces, Tabs, type Space } from './chrome'
 import { MAX_REFS, neutral, same } from './config'
 import { CurveBar, MaskBar, Tune, TOOLS, type Tool } from './Dock'
 import { RefStrip, Strip, recipeLooks, type Look } from './Looks'
@@ -365,7 +365,7 @@ export default function App() {
       {file}
       <div className="edit" data-side={!!side && !focus} data-focus={focus} inert={!!opening || home || !!fly}>
         <Head spaces={spaces} left={<>
-          <IconButton icon="grid" label="Start screen" onClick={() => setHome(true)} />
+          <button aria-label="Start screen" title="Start screen" className="icon-btn" onClick={() => setHome(true)}><Logo /></button>
           <IconButton icon="undo" label="Undo" keys="Ctrl Z" disabled={!history.canUndo} onClick={undo} />
           <IconButton icon="redo" label="Redo" keys="Ctrl Shift Z" className="wide" disabled={!history.canRedo} onClick={redo} />
           <p className="name" title={photo.name}>{photo.name}</p></>}>
@@ -452,7 +452,8 @@ function Start({ over, adding, error, spaces, back, fly, onGone, onOpen }: { ove
     <main ref={root} className={`blue ${over ? 'over' : ''}`}>
       {spaces}
       <div className="hero">
-        <h1>{over ? <>Let go<br />to open</> : busy ? <>Opening<br />your photos</> : <>Drop your<br />photos</>}</h1>
+        <h1 className="word" data-t="Afterframe">Afterframe</h1>
+        <h2>{over ? 'Let go to open' : busy ? 'Opening your photos' : 'Drop your photos'}</h2>
         <div className="act">
           <p>One or many. Fujifilm RAF, JPG, PNG or WebP. {PUBLIC && plain ? 'No account needed. Your photos and videos stay in this browser.' : PUBLIC ? 'No account needed. Your photos stay in this browser; only if you are signed in to Claude and use an AI tool does a smaller copy go to Claude.' : 'They stay in this browser; a smaller copy of each photo you open goes to Claude for the analysis.'}</p>
           <div className="go">{busy ? <span className="busy-bar w-60" role="status" aria-label="Opening your photos" /> : <><button className="btn-main !px-6 !py-3" onClick={onOpen}>Choose photos</button>{back && <button className="quiet" onClick={back}>Back to your photos</button>}</>}</div>

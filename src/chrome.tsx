@@ -15,6 +15,8 @@ export const IconButton = ({ icon, label, keys, className = '', ...p }: { icon: 
   <button aria-label={label} title={keys ? `${label} (${keys})` : label} className={`icon-btn ${className}`} {...p}><Icon name={icon} /></button>
 )
 
+/** The mark: a photo, and the red frame that comes after it. */
+export const Logo = ({ size = 26 }: { size?: number }) => <svg viewBox="0 0 32 32" width={size} height={size} aria-hidden><path d="M3 5h19v14H3z" fill="currentColor" /><path d="M11.500 13.500h16v12h-16z" fill="none" stroke="var(--color-pop)" strokeWidth="3" /></svg>
 export type Space = 'photo' | 'motion' | 'video'
 /** Motion, and photos moving in 3D inside a reel, are hidden for now, with all the code kept. To bring it back, make this true, or build with VITE_MOTION=on. */
 export const MOTION = import.meta.env.VITE_MOTION === 'on'

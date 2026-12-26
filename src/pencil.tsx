@@ -1,19 +1,23 @@
 import { useEffect, useRef } from 'react'
 
-/* One red grease pencil mark for the whole page. It travels to the last thing chosen, lifting on the way and drawing itself again where it lands.
+/* The Afterframe: one red frame for the whole page. It travels to the last thing chosen and leaves two fading frames behind it on the way.
    Anything that wants it renders <Mark /> inside; the newest one that can be seen gets it, and when that goes away it returns to the one before. */
 export const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 export const narrow = () => innerWidth <= 820
 const marks: HTMLElement[] = [], pen = { on: null as HTMLElement | null, x: 0, y: 0, w: 0, h: 0, run: 0 }
-let svg: SVGSVGElement | null = null, line: SVGPathElement | null = null, asked = 0, until = 0, following = false
+let svg: HTMLElement | null = null, moving = false, asked = 0, until = 0, following = false
+const trail: HTMLElement[] = []
 
 const seen = (el: HTMLElement) => {
   if (!el.isConnected || !el.getBoundingClientRect().width) return false
   const cover = [...document.querySelectorAll<HTMLElement>('.layer, .blue')].filter((x) => x.offsetWidth).pop()
   return !cover || cover.contains(el)
 }
-const spot = () => { const r = pen.on!.getBoundingClientRect(), p = Math.max(3, r.width * 0.02); return { r, x: r.left - p, y: r.top - p, w: r.width + 2 * p, h: r.height + 2 * p } }
-const place = (s: { x: number; y: number; w: number; h: number }) => { if (!svg) return; svg.style.transform = `translate(${s.x}px,${s.y}px)`; svg.style.width = `${s.w}px`; svg.style.height = `${s.h}px`; Object.assign(pen, { x: s.x, y: s.y, w: s.w, h: s.h }) }
+const spot = () => { const r = pen.on!.getBoundingClientRect(), p = 3; return { r, x: r.left - p, y: r.top - p, w: r.width + 2 * p, h: r.height + 2 * p } }
+type Box = { x: number; y: number; w: number; h: number }
+const put = (el: HTMLElement, s: Box) => { el.style.transform = `translate(${s.x}px,${s.y}px)`; el.style.width = `${s.w}px`; el.style.height = `${s.h}px` }
+const place = (s: Box) => { if (!svg) return; put(svg, s); Object.assign(pen, { x: s.x, y: s.y, w: s.w, h: s.h }) }
+const still = () => { moving = false; trail.forEach((t) => { t.style.opacity = '0' }) }
 function follow() {
   if (!svg) return
   if (!pen.on || !seen(pen.on)) { svg.style.opacity = '0'; return }
@@ -25,17 +29,22 @@ function follow() {
 }
 function aim() {
   const to = [...marks].reverse().find(seen) ?? null
-  if (!svg || !line || to === pen.on) return follow()
+  if (!svg || to === pen.on) return follow()
   const had = pen.on !== null && svg.style.opacity === '1', from = { ...pen }, id = ++pen.run, t0 = performance.now()
   pen.on = to
-  if (!to || calm()) { line.style.strokeDasharray = ''; return follow() }
+  if (!to || calm()) { still(); return follow() }
+  moving = true
   const step = (t: number) => {
     if (id !== pen.run || pen.on !== to || !seen(to)) return
-    const s = spot(), k = Math.min(1, Math.max(0, (t - t0) / 460)), e = 1 - (1 - k) ** 4, mix = (a: 'x' | 'y' | 'w' | 'h') => (had ? from[a] + (s[a] - from[a]) * e : s[a])
+    const s = spot(), at = (ms: number): Box => {
+      const k = Math.min(1, Math.max(0, (t - t0 - ms) / 420)), e = 1 - (1 - k) ** 4, mix = (a: keyof Box) => from[a] + (s[a] - from[a]) * e
+      return had ? { x: mix('x'), y: mix('y'), w: mix('w'), h: mix('h') } : { x: s.x - 14 * (1 - e), y: s.y - 14 * (1 - e), w: s.w + 28 * (1 - e), h: s.h + 28 * (1 - e) }
+    }
+    const left = Math.max(0, 1 - (t - t0) / 620)
     svg!.style.opacity = '1'
-    place({ x: mix('x'), y: mix('y'), w: mix('w'), h: mix('h') })
-    line!.style.strokeDasharray = `${!had ? e : k < 0.35 ? 1 - (k / 0.35) * 0.8 : 0.2 + 0.8 * ((k - 0.35) / 0.65)} 1`
-    if (k < 1) requestAnimationFrame(step); else { line!.style.strokeDasharray = ''; pen.run++; follow() }
+    place(at(0))
+    trail.forEach((el, i) => { put(el, at(90 * (i + 1))); el.style.opacity = String(left * (i ? 0.35 : 0.6)) })
+    if (left) requestAnimationFrame(step); else { still(); pen.run++; follow() }
   }
   requestAnimationFrame(step)
 }
@@ -46,10 +55,10 @@ export function nudge() {
   until = performance.now() + 520
   if (following) return
   following = true
-  const f = () => { if (performance.now() > until) { following = false; return aim() } if (!line?.style.strokeDasharray) follow(); requestAnimationFrame(f) }
+  const f = () => { if (performance.now() > until) { following = false; return aim() } if (!moving) follow(); requestAnimationFrame(f) }
   requestAnimationFrame(f)
 }
-addEventListener('scroll', () => { if (line) line.style.strokeDasharray = ''; pen.run++; follow() }, true)
+addEventListener('scroll', () => { still(); pen.run++; follow() }, true)
 addEventListener('resize', nudge)
 
 export function Mark() {
@@ -58,7 +67,8 @@ export function Mark() {
   return <span ref={ref} hidden data-mark />
 }
 export const PencilLayer = () => (
-  <svg ref={(x) => { svg = x }} className="pencil" viewBox="0 0 150 100" preserveAspectRatio="none" aria-hidden>
-    <path ref={(x) => { line = x }} pathLength={1} d="M6 5C38 1 104 6 146 3c4 27-1 62 1 93-42 4-98-2-143 2C0 70 6 34 3 1c9 3 17 3 25 2" />
-  </svg>
+  <div aria-hidden>
+    {[1, 0].map((i) => <div key={i} className="pencil" ref={(e) => { if (e) trail[i] = e }} />)}
+    <div className="pencil" ref={(e) => { svg = e; if (e) again() }} />
+  </div>
 )

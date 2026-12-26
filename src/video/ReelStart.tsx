@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactNode } from 'react'
 import { Art, REEL_STEPS } from '../art'
-import { Segments } from '../chrome'
+import { Logo, Segments } from '../chrome'
 import { useAI } from '../open'
 import { Mark } from '../pencil'
 import { Busy, Notice } from '../ui'
@@ -35,7 +35,7 @@ export default function ReelStart({ spaces, over, media, styles, wishes, onWishe
   const col = (i: number, title: string, body: ReactNode) => <li key={i} className={`${i === at ? 'on' : ''} !block`} onPointerEnter={() => setAt(i)}><span className="relative block"><Art draw={REEL_STEPS[i][1]} />{i === at && <Mark />}</span><h2 className="mt-3 mb-2 text-[21px] font-medium">{i + 1}. {title}</h2>{body}</li>
   return (
     <section className={`blue ${over ? 'over' : ''}`} aria-label="Make a reel">
-      {spaces}
+      <div className="top"><p className="brand"><Logo /><span>Afterframe</span></p>{spaces}<i /></div>
       <div className="hero"><h1>Cut a reel</h1><p className="act text-dim">Your photos and clips, in the style of reels you like. Cuts, captions, sound effects and music are done for you, and you see the storyboard first.</p></div>
       <ol className="steps three reel-steps">
         {col(0, 'Your photos and clips', <>

@@ -1,12 +1,12 @@
-# Photo editor
+# Afterframe
 
 Two pages that run as Claude artifacts. Everything happens in the browser; photos are not uploaded anywhere, except the small copies sent to Claude when an AI feature is used.
 
 ## The editor (this folder)
 
-React, TypeScript and Vite.
+React, TypeScript and Vite. The public version: https://gbrlfrtssz.github.io/photoeditor/
 
-- Layout: photos on the left, the picture in the middle, its tools below (looks, references and a lens ring in place of sliders), details on the right. One red pencil mark follows the last choice
+- Layout: photos on the left, the picture in the middle, its tools below (looks, references and a lens ring in place of sliders), details on the right. One red frame follows the last choice, with two fading ones behind it: the afterframe, also the logo
 - Photo: RAF developing (LibRaw), film recipes, reference looks, scopes, JPG and PNG export
 - Several photos at once (up to 40): each keeps its own edit, references and undo steps; one look can be copied to all or to a selection; all export in one ZIP
 - Video: a style sheet from 1 to 5 recordings of reels you like, a storyboard to approve, cuts on the beat, captions from speech (Whisper base, on the device), pauses cut out, sound effects, changes asked for in words, MP4 export
