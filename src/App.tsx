@@ -5,7 +5,7 @@ import { Logo, Head, Icon, IconButton, Shortcuts, Side, Spaces, Tabs, type Space
 import { MAX_REFS, neutral, same } from './config'
 import { CurveBar, MaskBar, Tune, TOOLS, type Tool } from './Dock'
 import { RefStrip, Strip, recipeLooks, type Look } from './Looks'
-import { canSave, hasAI, plain, PUBLIC, save, useAI } from './open'
+import { canSave, hasAI, loose, plain, PUBLIC, save, useAI } from './open'
 import { calm, narrow, nudge, PencilLayer } from './pencil'
 import { AnalysisPanel, ReferencePanel } from './Panels'
 import Recipes, { RecipePanel } from './Recipes'
@@ -498,7 +498,7 @@ function ExportBar({ photo, config, label, untouched, shots, marked, current }: 
         setState({ busy: packed ? 'Putting them in one ZIP…' : 'Almost there…' })
         await save(packed ? [{ name: `photos_${files.length}.zip`, data: await zip(files) }] : files)
         const lost = [failed.length ? `These could not be exported: ${failed.join(', ')}.` : '', jpeg.length ? `The RAW could not be developed for ${jpeg.join(', ')}, so the camera JPEG was used.` : ''].filter(Boolean).join(' ')
-        return setState(lost ? { error: `Saved ${files.length} photos. ${lost}` } : { done: packed ? `Saved ${files.length} photos in photos_${files.length}.zip.` : '' })
+        return setState(lost ? { error: `Exported ${files.length} photos. ${lost}` } : { done: packed ? `Saved ${files.length} photos in photos_${files.length}.zip.` : '' })
       }
       const blob = await run<Blob>('export', { config, type, quality: quality / 100 })
       const filename = `${base(photo.name)}_${slug(label).toLowerCase().slice(0, 40) || 'edited'}.${format}`
@@ -513,7 +513,7 @@ function ExportBar({ photo, config, label, untouched, shots, marked, current }: 
     <div className="pop rise" role="group" aria-label="Export options">
       {shots.length > 1 && <fieldset disabled={!!state.busy} className="mb-4 space-y-1.5"><legend className="sr-only">Which photos</legend>
         <label className="flex items-center gap-1.5"><input type="radio" name="which" className="accent-powder" checked={!many} onChange={() => setMany(false)} />This photo</label>
-        <label className="flex items-center gap-1.5"><input type="radio" name="which" className="accent-powder" checked={many} onChange={() => setMany(true)} />{marked.length ? `${count} selected, in a ZIP` : `All ${count} photos, in a ZIP`}</label></fieldset>}
+        <label className="flex items-center gap-1.5"><input type="radio" name="which" className="accent-powder" checked={many} onChange={() => setMany(true)} />{marked.length ? `${count} selected${loose ? '' : ', in a ZIP'}` : `All ${count} photos${loose ? '' : ', in a ZIP'}`}</label></fieldset>}
       <fieldset className="flex items-center gap-5"><legend className="sr-only">Format</legend>{(['jpg', 'png'] as const).map((f) => <label key={f} className="flex items-center gap-1.5"><input type="radio" name="format" className="accent-powder" checked={format === f} onChange={() => setFormat(f)} />{f.toUpperCase()}</label>)}{!(many && shots.length > 1) && <span className="num ml-auto text-dim">{photo.width} × {photo.height}</span>}</fieldset>
       {format === 'jpg' && <label className="mt-3 flex items-center gap-3">Quality<input type="range" className="range" min={60} max={100} value={quality} onChange={(e) => setQuality(Number(e.target.value))} /><span className="num w-7 text-right">{quality}</span></label>}
       <button className="btn-main mt-4 w-full" disabled={!!state.busy} onClick={go}>{state.busy ?? `Export ${format.toUpperCase()}`}</button>
