@@ -11,6 +11,7 @@ React, TypeScript and Vite. The public version: https://gbrlfrtssz.github.io/pho
 - Several photos at once (up to 40): each keeps its own edit, references and undo steps; one look can be copied to all or to a selection; all export in one ZIP
 - On an iPhone or iPad an export opens a screen with **Save to gallery**, which uses the phone's share menu; several photos go together, without a ZIP. If the menu is blocked, the photo can be held to save it
 - Video: a style sheet from 1 to 5 recordings of reels you like, a storyboard to approve, cuts on the beat, captions from speech (Whisper base, on the device), pauses cut out, sound effects, changes asked for in words, MP4 export
+- Glow (Effects panel, or Finish): diffusion, bloom and halation, each with its own settings; on the whole photo, only in masks, or kept out of a mask. The light is measured and spread apart from the photo (`src/scatter.ts`)
 - Masks: click an object to select it, a brush that selects whole objects, lasso, gradients and ranges; editable outline points; masks stack as layers
   - Under the photo, the chosen mask has Paint, Erase, brush size, Clear and Delete, so a phone needs no side panel
 - References: several uploads at once; Unsplash in the browser, plus Flickr, Wikimedia Commons and museums through Openverse in the installed app

@@ -57,7 +57,7 @@ export function develop(p: Pic, c: Config): Pic {
     for (let q = 0; q < s.length; q += 4) { f(s[q] / SCENE_WHITE, s[q + 1] / SCENE_WHITE, s[q + 2] / SCENE_WHITE, o, 0); d[q] = o[0] * 255; d[q + 1] = o[1] * 255; d[q + 2] = o[2] * 255; d[q + 3] = 255 }
     return { data: d, width, height }
   }
-  const key = JSON.stringify({ ...c, clarity: 0, texture: 0, dehaze: 0, sharpness: 0, noise_reduction: 0, vignette: 0, grain: 0, grain_size: 0, masks: [] })
+  const key = JSON.stringify({ ...c, clarity: 0, texture: 0, dehaze: 0, sharpness: 0, noise_reduction: 0, vignette: 0, grain: 0, grain_size: 0, masks: [], glow: 0 })
   let t = tables.get(key)
   if (!t) {
     t = new Float32Array(N ** 3 * 3)
@@ -80,7 +80,7 @@ export function develop(p: Pic, c: Config): Pic {
 /** A mask's sliders are added to the global ones and developed from the sensor data, so a mask can recover highlights too. */
 export function withMask(c: Config, adjust: Partial<Record<string, number>>): Config {
   const o = { ...c } as unknown as Record<string, number>
-  for (const [k, v] of Object.entries(adjust)) o[k] = k === 'exposure' ? o[k] + v! : Math.max(-100, Math.min(100, o[k] + v!))
+  for (const [k, v] of Object.entries(adjust)) if (k !== 'glow') o[k] = k === 'exposure' ? o[k] + v! : Math.max(-100, Math.min(100, o[k] + v!))
   return { ...(o as unknown as Config), masks: [] }
 }
 export const seen = (p: Pic): Pic => (p.scene ? develop(p, neutral()) : p)

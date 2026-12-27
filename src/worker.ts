@@ -11,6 +11,15 @@ async function use(s: Source) {
   ;({ full, preview, view } = s); small = null
   return { width: full.width, height: full.height, measured: measure(view), blob: await encode(view, 'image/jpeg', 0.92) }
 }
+// The last sizes drawn, so a slider that moves does not shrink the photo again each time.
+let sizes: { from: Pic; size: number; pic: Pic }[] = []
+function sized(p: Pic, size: number) {
+  const old = sizes.find((x) => x.from === p && x.size === size)
+  if (old) return old.pic
+  const pic = resize(p, size)
+  sizes = [{ from: p, size, pic }, ...sizes.filter((x) => x.from === p)].slice(0, 3)
+  return pic
+}
 const refs = new Map<string, Pic>()
 // Photos opened lately stay decoded, so going back to one is quick. The oldest leave first once they hold too much memory.
 const kept = new Map<string, { camera: Source; sensor: Source | null }>(), weight = (s: Source | null) => (s ? s.full.data.byteLength : 0)
@@ -60,7 +69,7 @@ const ops = {
     return { width: p.width, height: p.height, measured: measure(p), blob: await encode(p, 'image/jpeg', 0.92) }
   },
   async forget({ id }: { id: string }) { refs.delete(id) },
-  async render({ config, size }: { config: Config; size: number }) { return encode(render(resize(preview!, size), config), 'image/jpeg', 0.92) },
+  async render({ config, size }: { config: Config; size: number }) { return encode(render(sized(preview!, size), config), 'image/jpeg', 0.92) },
   async thumb({ config }: { config: Config }) { small ??= resize(preview!, 300); return encode(render(small, { ...config, grain: 0 }), 'image/jpeg', 0.85) },
   /** One picture that is not the open photo, with a look on it. The reel uses this. */
   async look({ file, config, size }: { file: Blob; config: Config | null; size: number }) {

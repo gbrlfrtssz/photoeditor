@@ -5,7 +5,11 @@ export type Channel = 'rgb' | 'red' | 'green' | 'blue'
 export interface Wheel { hue: number; saturation: number; luminance: number }
 export type NumericKey = 'exposure' | 'contrast' | 'highlights' | 'shadows' | 'whites' | 'blacks' | 'temperature' | 'tint' | 'saturation' | 'vibrance'
   | 'clarity' | 'texture' | 'dehaze' | 'sharpness' | 'noise_reduction' | 'vignette' | 'grain' | 'grain_size'
-export type MaskKey = 'exposure' | 'contrast' | 'highlights' | 'shadows' | 'temperature' | 'tint' | 'saturation' | 'clarity' | 'dehaze'
+export type GlowMode = 'diffusion' | 'bloom' | 'halation'
+export interface GlowSet { amount: number; spread: number; range: number; warmth: number; threshold: number; radius: number; opacity: number; saturation: number; protect: number }
+/** Each kind of glow keeps its own settings. `where`: the whole photo, or only where a mask asks for it. `spill` lets that light leave the mask. */
+export type Glow = Record<GlowMode, GlowSet> & { on: boolean; mode: GlowMode; where: 'all' | 'masks'; spill: boolean }
+export type MaskKey = 'exposure' | 'contrast' | 'highlights' | 'shadows' | 'temperature' | 'tint' | 'saturation' | 'clarity' | 'dehaze' | 'glow'
 export type MaskType = 'object' | 'brush' | 'shape' | 'linear' | 'radial' | 'brightness' | 'colour'
 /** Points are 0..1 of the frame; size is a fraction of the long edge. A stroke with an `area` fills those outlines instead of
  *  following its points. `levels` are the other sizes the same click could mean, from a part to the whole thing. */
@@ -24,6 +28,7 @@ export type Config = Record<NumericKey, number> & {
   masks: Mask[]
   film: string
   film_amount: number
+  glow: Glow
 }
 export interface Photo { id: string; name: string; format: string; width: number; height: number; bytes: number; exif: { label: string; value: string }[]; segment: Uint8Array | null; raf: boolean; film: string | null; measured: Measured; blob: Blob; url: string }
 export interface Measured { black_level: number; white_level: number; median_brightness: number; contrast_range: number; average_chroma: number; clipped_shadows_pct: number; clipped_highlights_pct: number; palette: string[]; black_and_white: boolean; casts: Record<Zone, { green_red: number; blue_yellow: number }> }

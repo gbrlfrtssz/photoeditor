@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { BANDS, CHANNELS, COLOUR, DETAIL, EFFECTS, LIGHT, ZONES, neutral, spline, type Control } from './config'
 import { FILMS } from './recipeData'
+import { GlowPanel, glowMoved, type GlowTools } from './Glow'
 import { curves as heights, type Bins } from './Scope'
 import type { BandName, Channel, Config, Point, Wheel } from './types'
 
@@ -160,8 +161,8 @@ function mixTrack(i: number, part: keyof Wheel) {
   return part === 'hue' ? `linear-gradient(90deg,${near(-1)},${c},${near(1)})` : part === 'saturation' ? `linear-gradient(90deg,#6a6a6a,${c})` : `linear-gradient(90deg,#161616,${c},#f0f0f0)`
 }
 
-export default function Adjust({ config, bins, onChange, onProposal, onClear, atProposal, clear, proposalName }: { proposalName: string; config: Config; bins?: Bins; onChange: (c: Config) => void; onProposal?: () => void; onClear: () => void; atProposal: boolean; clear: boolean }) {
-  const [part, setPart] = useState<keyof Wheel>('saturation'), [blank] = useState(neutral), wide = false
+export default function Adjust({ config, bins, onChange, onProposal, onClear, atProposal, clear, proposalName, glow }: { glow: GlowTools; proposalName: string; config: Config; bins?: Bins; onChange: (c: Config) => void; onProposal?: () => void; onClear: () => void; atProposal: boolean; clear: boolean }) {
+  const [part, setPart] = useState<keyof Wheel>('saturation'), [blank] = useState(neutral), [lit] = useState(config.glow.on), wide = false
   const list = (cs: Control[]) => cs.map(({ key, ...c }) => <Slider key={key} {...c} reset={key === 'grain_size' ? 25 : 0} value={config[key]} onChange={(v) => onChange({ ...config, [key]: v })} />)
   const moved = (cs: Control[]) => cs.some((c) => c.key !== 'grain_size' && config[c.key] !== 0)
   const back = (cs: Control[]) => () => onChange({ ...config, ...Object.fromEntries(cs.map((c) => [c.key, blank[c.key]])) })
@@ -203,7 +204,7 @@ export default function Adjust({ config, bins, onChange, onProposal, onClear, at
         </div>
         <div>
         <Group title="Detail" open={wide} changed={moved(DETAIL)} onReset={back(DETAIL)}>{list(DETAIL)}</Group>
-        <Group title="Effects" open={wide} changed={moved(EFFECTS)} onReset={back(EFFECTS)}>{list(EFFECTS)}</Group>
+        <Group title="Effects" open={lit} changed={moved(EFFECTS) || glowMoved(config.glow)} onReset={() => onChange({ ...config, vignette: 0, grain: 0, grain_size: blank.grain_size, glow: blank.glow })}>{list(EFFECTS)}<GlowPanel config={config} tools={glow} onChange={onChange} /></Group>
         </div>
       </div>
     </div>

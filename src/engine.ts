@@ -1,7 +1,8 @@
 /* Image engine and style solver, running in the browser.
    Tone and colour maths adapted from MirrorLab (MIT, (c) 2025 Pranav Dwivedi, github.com/pronzzz/mirrorlab).
-   Order: noise reduction, dehaze, clarity, texture, sharpening; then tone and colour through a 3D LUT; then vignette and grain.
+   Order: noise reduction, dehaze, clarity, texture, sharpening; then tone and colour through a 3D LUT; then glow (scatter.ts), vignette and grain.
    Radii are fractions of the long edge, so a small preview matches the full export. */
+import { glow } from './scatter'
 import { BANDS, ZONES, neutral, spline } from './config'
 import { ORDER, TABLES } from './films'
 import { SCENE_WHITE, develop, sceneLook, seen, withMask } from './scene'
@@ -99,7 +100,7 @@ export function resize(p: Pic, long: number): Pic {
   return { data: out, width: w, height: h, scene: p.scene }
 }
 
-function gauss(src: Float32Array, w: number, h: number, sigma: number): Float32Array {
+export function gauss(src: Float32Array, w: number, h: number, sigma: number): Float32Array {
   const f = Math.max(1, Math.floor(sigma / 3))
   if (f > 1) { // wide blurs run on a reduced copy
     const sw = Math.max(1, Math.floor(w / f)), sh = Math.max(1, Math.floor(h / f)), small = new Float32Array(sw * sh), out = new Float32Array(w * h)
@@ -212,8 +213,8 @@ function look3(c: Config) {
 }
 
 const luts = new Map<string, Float32Array>()
-const toneOnly = (c: Config) => JSON.stringify({ ...c, clarity: 0, texture: 0, dehaze: 0, sharpness: 0, noise_reduction: 0, vignette: 0, grain: 0, grain_size: 25, masks: [] })
-const NO_TONE = JSON.stringify(neutral())
+const toneOnly = (c: Config) => JSON.stringify({ ...c, clarity: 0, texture: 0, dehaze: 0, sharpness: 0, noise_reduction: 0, vignette: 0, grain: 0, grain_size: 25, masks: [], glow: 0 })
+const NO_TONE = toneOnly(neutral())
 function lut(c: Config) {
   const key = toneOnly(c)
   let t = luts.get(key)
@@ -372,12 +373,14 @@ export function maskAlpha(src: Pic, m: Mask): Float32Array {
   return out
 }
 
+/** Glow is added after the layers, see scatter.ts. */
+const toned = (m: Mask) => Object.entries(m.adjust).some(([k, v]) => v && k !== 'glow')
 /** The layers that change something, bottom first. One that covers those below it counts even without an edit of its own. */
-const layers = (c: Config) => { const on = c.masks.filter((m) => m.on && (m.amount ?? 100) > 0); return on.filter((m, i) => Object.values(m.adjust).some(Boolean) || (m.cover && i > 0)) }
+const layers = (c: Config) => { const on = c.masks.filter((m) => m.on && (m.amount ?? 100) > 0); return on.filter((m, i) => toned(m) || (m.cover && i > 0)) }
 
 function local(base: Pic, below: Pic, src: Pic, m: Mask): Pic {
-  const c = { ...neutral(), ...m.adjust }, from = m.cover ? base : below
-  const a = maskAlpha(src, m), f = (m.amount ?? 100) / 100, e = Object.values(m.adjust).some(Boolean) ? tone(detail(from, c), c).data : from.data, d = new Uint8ClampedArray(below.data)
+  const c = { ...neutral(), ...m.adjust, glow: neutral().glow }, from = m.cover ? base : below
+  const a = maskAlpha(src, m), f = (m.amount ?? 100) / 100, e = toned(m) ? tone(detail(from, c), c).data : from.data, d = new Uint8ClampedArray(below.data)
   for (let i = 0, q = 0; i < a.length; i++, q += 4) if (a[i] > 0.002) for (let j = 0; j < 3; j++) d[q + j] += ((m.cover ? base.data[q + j] + (e[q + j] - base.data[q + j]) * f : d[q + j] + (e[q + j] - d[q + j]) * f) - d[q + j]) * a[i]
   return { data: d, width: base.width, height: base.height }
 }
@@ -390,17 +393,28 @@ function renderScene(src: Pic, c: Config): Pic {
     const a = maskAlpha(view ?? src, m), f = (m.amount ?? 100) / 100, n = withMask(c, m.adjust), e = develop(detail(src, n), n).data
     for (let i = 0, q = 0; i < a.length; i++, q += 4) if (a[i] > 0.002) for (let j = 0; j < 3; j++) { const own = (e[q + j] - base[q + j]) * f; d[q + j] += (m.cover ? base[q + j] + own - d[q + j] : own) * a[i] }
   }
-  return finish(p, c)
+  return p
 }
 
-/** Returns a new picture; the input is never modified. */
-export function render(src: Pic, c: Config): Pic {
+/** The edit before glow, vignette and grain. The last one of a small picture is kept, so the glow sliders do not wait for the rest. */
+const done = new WeakMap<Pic, { key: string; pic: Pic }>()
+function coloured(src: Pic, c: Config): Pic {
+  if (!c.glow.on || Math.max(src.width, src.height) > 1600) return colour(src, c)
+  const key = JSON.stringify({ ...c, glow: 0, vignette: 0, grain: 0, grain_size: 0, masks: c.masks.map((m) => ({ ...m, adjust: { ...m.adjust, glow: 0 }, name: 0 })) }), old = done.get(src)
+  if (old?.key === key) return old.pic
+  const pic = colour(src, c)
+  done.set(src, { key, pic })
+  return pic
+}
+function colour(src: Pic, c: Config): Pic {
   if (src.scene) return renderScene(src, c)
   const base = tone(detail(src, c), c)
   let p = base
   for (const m of layers(c)) p = local(base, p, src, m)
-  return finish(p, c)
+  return p
 }
+/** Returns a new picture; the input is never modified. */
+export function render(src: Pic, c: Config): Pic { return finish(glow(coloured(src, c), src, c), c) }
 
 /** Average colour around a point, for the colour range. */
 export function pick(src: Pic, x: number, y: number) {

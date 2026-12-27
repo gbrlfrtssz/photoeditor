@@ -25,7 +25,7 @@ export function useEdited(photo: Photo | null, config: Config, untouched: boolea
       j.want = null
       try {
         const url = URL.createObjectURL(await run<Blob>('render', { config: w.config, size: w.size }))
-        if (w.size === j.draft) j.draft = Math.round(Math.min(DRAFT, Math.max(420, j.draft * Math.sqrt(110 / Math.max(20, performance.now() - t)))))
+        if (w.size === j.draft) { const to = Math.round(Math.min(DRAFT, Math.max(420, j.draft * Math.sqrt(110 / Math.max(20, performance.now() - t))))); if (Math.abs(to - j.draft) > 0.12 * j.draft || to === DRAFT) j.draft = to }
         const im = new Image()
         im.src = url
         await im.decode().catch(() => {})

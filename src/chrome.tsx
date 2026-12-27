@@ -10,7 +10,7 @@ const PATHS = {
   split: 'M3 4h14v12H3zM10 2.500v15M8 8.500 6.300 10 8 11.500M12 8.500l1.700 1.500-1.700 1.500', side: 'M2.500 5h6.500v10H2.500zM11 5h6.500v10H11z', grid: 'M3 4h6v5H3zM11 4h6v5h-6zM3 11h6v5H3zM11 11h6v5h-6z', find: 'M9 4a5 5 0 1 0 0 10A5 5 0 0 0 9 4zM12.700 12.700 17 17M9 7v4M7 9h4', photo: 'M3 4.500h14v11H3zM3 13l4-4 3.500 3.500L13 10l4 3.500M13 7.500h.5', video: 'M3 5h9.500v10H3zM12.500 8.800 17 6.500v7l-4.500-2.300', motion: 'M3 6h6M2 10h5M3 14h6M11 5.500h6v9h-6z', close: 'M5 5l10 10M15 5 5 15', bin: 'M4 6h12M8 6V4h4v2M5.500 6l.7 10.500h7.600L14.500 6M8.500 9v4.500M11.500 9v4.500',
 }
 /** Shown on the start screen. Raise it with every change that is published. */
-export const VERSION = '1.2'
+export const VERSION = '1.3'
 export type IconName = keyof typeof PATHS
 export const Icon = ({ name }: { name: IconName }) => <svg viewBox="0 0 20 20" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={PATHS[name]} /></svg>
 export const IconButton = ({ icon, label, keys, className = '', ...p }: { icon: IconName; label: string; keys?: string } & ButtonHTMLAttributes<HTMLButtonElement>) => (

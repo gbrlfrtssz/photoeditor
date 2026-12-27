@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Curve, Disk } from './Adjust'
 import { BANDS, COLOUR, DETAIL, EFFECTS, LIGHT, MASK_CONTROLS, MASK_TYPES, newMask, ZONES, type Control } from './config'
+import { GlowBar } from './Glow'
 import Dial, { Names, type Knob } from './Dial'
 import { IconButton } from './chrome'
 import type { Brush } from './Masks'
@@ -16,17 +17,18 @@ const PARTS: [keyof Wheel, string][] = [['hue', 'Hue'], ['saturation', 'Strength
 const MASKS: Knob[] = MASK_CONTROLS.map((c) => ({ key: c.key, label: c.label, min: c.min, max: c.max, unit: c.step }))
 
 /** Light, Colour and Finish: names over one ring, and for Colour the eight colours and the grading wheels as well. */
-export function Tune({ tool, config, onChange }: { tool: 'Light' | 'Colour' | 'Finish'; config: Config; onChange: (c: Config) => void }) {
+export function Tune({ tool, config, glowing, onGlow, onChange }: { glowing: boolean; onGlow: (v: boolean) => void; tool: 'Light' | 'Colour' | 'Finish'; config: Config; onChange: (c: Config) => void }) {
   const [now, setNow] = useState<Record<string, string>>({}), [band, setBand] = useState(0), [part, setPart] = useState<keyof Wheel>('saturation')
   const set = SETS[tool], at = now[tool] ?? set[0].key, pick = (k: string) => setNow({ ...now, [tool]: k }), mix = tool === 'Colour' && at === 'mix', wheels = tool === 'Colour' && at === 'wheels', b = BANDS[band][0], k = set.find((x) => x.key === at) ?? set[0]
-  const title = b[0].toUpperCase() + b.slice(1)
+  const lit = tool === 'Finish' && glowing, title = b[0].toUpperCase() + b.slice(1)
   return <>
-    <Names list={set.map((x) => [x.key, x.label])} now={at} moved={(x) => config[x as 'exposure'] !== (x === 'grain_size' ? 25 : 0)} onPick={pick}>
+    <Names list={set.map((x) => [x.key, x.label])} now={lit ? 'glow' : at} moved={(x) => config[x as 'exposure'] !== (x === 'grain_size' ? 25 : 0)} onPick={(k) => { onGlow(false); pick(k) }}>
+      {tool === 'Finish' && <><hr /><button aria-pressed={lit} onClick={() => onGlow(true)}>Glow{config.glow.on && <i />}</button></>}
       {tool === 'Colour' && <><hr />{BANDS.map(([n, c], i) => <button key={n} className="dot" style={{ '--c': c } as object} aria-label={`${n[0].toUpperCase() + n.slice(1)} colours`} title={n[0].toUpperCase() + n.slice(1)} aria-pressed={mix && band === i} onClick={() => { setBand(i); pick('mix') }} />)}
         {mix && PARTS.map(([p, n]) => <button key={p} aria-pressed={p === part} onClick={() => setPart(p)}>{n}{config.hsl[b][p] !== 0 && <i />}</button>)}
         <hr /><button aria-pressed={wheels} onClick={() => pick('wheels')}>Wheels{ZONES.some((z) => config.grading[z].saturation || config.grading[z].luminance) && <i />}</button></>}
     </Names>
-    {wheels ? <div className="wheels">{ZONES.map((z) => <div key={z}><span className="capitalize">{z}</span><span className="block w-28"><Disk name={z} value={config.grading[z]} onChange={(v) => onChange({ ...config, grading: { ...config.grading, [z]: v } })} /></span></div>)}</div>
+    {lit ? <GlowBar config={config} onChange={onChange} /> : wheels ? <div className="wheels">{ZONES.map((z) => <div key={z}><span className="capitalize">{z}</span><span className="block w-28"><Disk name={z} value={config.grading[z]} onChange={(v) => onChange({ ...config, grading: { ...config.grading, [z]: v } })} /></span></div>)}</div>
       : mix ? <Dial name={`${title} ${part} ring`} knob={{ key: b + part, label: title, min: -100, max: 100 }} value={config.hsl[b][part]} onChange={(v) => onChange({ ...config, hsl: { ...config.hsl, [b]: { ...config.hsl[b], [part]: v } } })} />
       : <Dial name={`${k.label} ring`} knob={k} value={config[k.key as 'exposure']} onChange={(v) => onChange({ ...config, [k.key]: v })} />}
   </>

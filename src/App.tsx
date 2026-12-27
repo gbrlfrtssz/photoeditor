@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type
 import Adjust from './Adjust'
 import { EDIT_STEPS, Steps } from './art'
 import { Logo, Head, Icon, IconButton, Shortcuts, Side, Spaces, Tabs, type Space, VERSION } from './chrome'
-import { MAX_REFS, neutral, same } from './config'
+import { glowFromMask, MAX_REFS, neutral, same } from './config'
 import { CurveBar, MaskBar, Tune, TOOLS, type Tool } from './Dock'
 import { RefStrip, Strip, recipeLooks, type Look } from './Looks'
 import { canSave, hasAI, loose, plain, PUBLIC, save, useAI } from './open'
@@ -82,7 +82,9 @@ export default function App() {
   const proposal = directions.find((d) => d.reference_id === active)
   const reference = refs.find((r) => r.id === refId) ?? null
   const recipe = [...RECIPES, ...SIMS].find((r) => 'r:' + r.name === active) ?? null
-  const { edited, original, error: renderError } = useEdited(photo, cfg, untouched)
+  const [glowing, setGlowing] = useState(false), [bare, setBare] = useState(false)
+  const drawn = useMemo(() => (bare ? { ...cfg, glow: { ...cfg.glow, on: false } } : cfg), [cfg, bare])
+  const { edited, original, error: renderError } = useEdited(photo, drawn, untouched)
 
   /** Runs a task with busy and error state. Results for a photo that was since left are dropped. */
   const task = useCallback(async <T,>(key: string, work: () => Promise<T>, done: (v: T) => void) => {
@@ -398,12 +400,12 @@ export default function App() {
             {focus && <IconButton icon="exit" label="Back to the tools" keys="F" onClick={() => enterFocus(false)} />}</div>}
         </main>
         <section className="dock" aria-label="Tools">
-          <div className={`panel ${tool === 'Masks' ? (mask ? 'taller' : 'tall') : tool === 'Colour' ? 'tall' : ''}`} role="tabpanel" aria-label={tool}>
+          <div className={`panel ${tool === 'Masks' ? (mask ? 'taller' : 'tall') : tool === 'Colour' ? 'tall' : tool === 'Finish' && glowing ? 'taller' : ''}`} role="tabpanel" aria-label={tool}>
             {tool === 'Looks' && <Strip photo={photo} looks={looks} active={active} onPick={(l) => pick(l, true)} onAll={() => setMain('recipes')} />}
             {tool === 'References' && <RefStrip refs={refs} directions={directions} active={active} working={refs.filter((r) => busy[`dir-${r.id}`]).map((r) => r.id)} onPick={pickRef} onFind={() => setMain('references')} />}
-            {(tool === 'Light' || tool === 'Colour' || tool === 'Finish') && <Tune tool={tool} config={cfg} onChange={change} />}
+            {(tool === 'Light' || tool === 'Colour' || tool === 'Finish') && <Tune tool={tool} glowing={glowing} onGlow={setGlowing} config={cfg} onChange={change} />}
             {tool === 'Curve' && <CurveBar config={cfg} bins={before?.bins} onChange={change} />}
-            {tool === 'Masks' && <MaskBar masks={cfg.masks} selected={mask?.id ?? null} brush={brush} onBrush={(b) => { setBrush(b); setView('edited'); setShowMask(true) }} onDelete={(id) => { change({ ...cfg, masks: cfg.masks.filter((x) => x.id !== id) }); setMaskId(null); setBrush((b) => ({ ...b, on: false, erase: false, edit: false, take: false })) }} onSelect={(id) => { setMaskId(id); setBrush((b) => ({ ...b, on: false, erase: false, edit: false, take: false })) }} onTurn={() => showMask && setShowMask(false)} onChange={(masks) => change({ ...cfg, masks })}
+            {tool === 'Masks' && <MaskBar masks={cfg.masks} selected={mask?.id ?? null} brush={brush} onBrush={(b) => { setBrush(b); setView('edited'); setShowMask(true) }} onDelete={(id) => { change({ ...cfg, masks: cfg.masks.filter((x) => x.id !== id) }); setMaskId(null); setBrush((b) => ({ ...b, on: false, erase: false, edit: false, take: false })) }} onSelect={(id) => { setMaskId(id); setBrush((b) => ({ ...b, on: false, erase: false, edit: false, take: false })) }} onTurn={() => showMask && setShowMask(false)} onChange={(masks) => change(glowFromMask(cfg, masks))}
               onAdd={(m) => { change({ ...cfg, masks: [...cfg.masks, m] }); setMaskId(m.id); setShowMask(true); setView('edited'); setBrush((b) => ({ ...b, on: false, erase: false, edit: false, take: false })); if (!narrow()) setSide('detail') }} />}
           </div>
           <Tabs label="Tools" tabs={TOOLS.map((t) => [t, t])} now={tool} onGo={showTool}
@@ -416,8 +418,8 @@ export default function App() {
             : about === 'reference' ? <ReferencePanel reference={reference} direction={directions.find((d) => d.reference_id === refId) ?? null} own={photo.measured.palette} busy={refWait} error={refError} onRun={() => reference && create([reference])} onAdjust={() => { if (refId) open(refId); tune() }} />
             : about === 'masks' ? <>
               {mask && view !== 'edited' && <div className="mb-4 flex flex-wrap items-center justify-between gap-2"><span className="text-dim">Masks are drawn on the edited photo.</span><button className="btn" onClick={() => setView('edited')}>Show mask tools</button></div>}
-              <MaskPanel masks={cfg.masks} selected={mask?.id ?? null} show={showMask} brush={brush} onShow={setShowMask} onBrush={setBrush} onSelect={setMaskId} onChange={(masks) => change({ ...cfg, masks })} /></>
-            : <Adjust config={config} bins={before?.bins} onChange={change} clear={untouched} onClear={() => change(neutral())} proposalName={recipe ? 'recipe' : 'AI edit'} onProposal={recipe ? () => change({ ...recipeConfig(recipe, photo.film, grain), masks: cfg.masks }) : proposal && (() => change({ ...proposal.config, masks: cfg.masks }))} atProposal={atStart} />}
+              <MaskPanel masks={cfg.masks} selected={mask?.id ?? null} show={showMask} brush={brush} onShow={setShowMask} onBrush={setBrush} onSelect={setMaskId} onChange={(masks) => change(glowFromMask(cfg, masks))} /></>
+            : <Adjust glow={{ photo: photo.url, bare, onBare: setBare, comparing: view === 'compare', onCompare: () => setView(view === 'compare' ? 'edited' : 'compare'), onMasks: () => showTool('Masks') }} config={config} bins={before?.bins} onChange={change} clear={untouched} onClear={() => change(neutral())} proposalName={recipe ? 'recipe' : 'AI edit'} onProposal={recipe ? () => change({ ...recipeConfig(recipe, photo.film, grain), masks: cfg.masks }) : proposal && (() => change({ ...proposal.config, masks: cfg.masks }))} atProposal={atStart} />}
         </Side>
         {main === 'recipes' && <Recipes key={photo.id} photo={photo.url} film={photo.film} active={active} onPick={applyRecipe} onShow={() => setMain('photo')} />}
         {main === 'references' && <References keep={keepPicking} onShow={(id) => { open(id); setTool('References') }} refs={refs} done={directions.map((d) => d.reference_id)} queries={analysis?.search_queries ?? []} thinking={!!busy.analysis} error={errors.refs ?? ''} working={creating} selected={refId} onClose={() => setMain('photo')}
