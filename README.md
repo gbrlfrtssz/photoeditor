@@ -11,6 +11,7 @@ React, TypeScript and Vite. The public version: https://gbrlfrtssz.github.io/pho
 - Several photos at once (up to 40): each keeps its own edit, references and undo steps; one look can be copied to all or to a selection; all export in one ZIP
 - Video: a style sheet from 1 to 5 recordings of reels you like, a storyboard to approve, cuts on the beat, captions from speech (Whisper base, on the device), pauses cut out, sound effects, changes asked for in words, MP4 export
 - Masks: click an object to select it, a brush that selects whole objects, lasso, gradients and ranges; editable outline points; masks stack as layers
+  - Under the photo, the chosen mask has Paint, Erase, brush size, Clear and Delete, so a phone needs no side panel
 - References: several uploads at once; Unsplash in the browser, plus Flickr, Wikimedia Commons and museums through Openverse in the installed app
 - Motion: one photo becomes a clip of up to 3 seconds, with depth, a painted-in background, a walking camera and wind on plants
 - Video: reels cut to the beat, planned by Claude or copied from a reference video, MP4 export; photos in the reel can move in 3D
@@ -19,6 +20,8 @@ React, TypeScript and Vite. The public version: https://gbrlfrtssz.github.io/pho
 npm install
 npx vite build      # writes dist/, the files of the artifact
 ```
+
+The version on the start screen is `VERSION` in `src/chrome.tsx`.
 
 ### AI models in the page
 

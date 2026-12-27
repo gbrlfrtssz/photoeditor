@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import Adjust from './Adjust'
 import { EDIT_STEPS, Steps } from './art'
-import { Logo, Head, Icon, IconButton, Shortcuts, Side, Spaces, Tabs, type Space } from './chrome'
+import { Logo, Head, Icon, IconButton, Shortcuts, Side, Spaces, Tabs, type Space, VERSION } from './chrome'
 import { MAX_REFS, neutral, same } from './config'
 import { CurveBar, MaskBar, Tune, TOOLS, type Tool } from './Dock'
 import { RefStrip, Strip, recipeLooks, type Look } from './Looks'
@@ -398,12 +398,12 @@ export default function App() {
             {focus && <IconButton icon="exit" label="Back to the tools" keys="F" onClick={() => enterFocus(false)} />}</div>}
         </main>
         <section className="dock" aria-label="Tools">
-          <div className={`panel ${tool === 'Masks' ? 'tall' : tool === 'Colour' ? 'tall' : ''}`} role="tabpanel" aria-label={tool}>
+          <div className={`panel ${tool === 'Masks' ? (mask ? 'taller' : 'tall') : tool === 'Colour' ? 'tall' : ''}`} role="tabpanel" aria-label={tool}>
             {tool === 'Looks' && <Strip photo={photo} looks={looks} active={active} onPick={(l) => pick(l, true)} onAll={() => setMain('recipes')} />}
             {tool === 'References' && <RefStrip refs={refs} directions={directions} active={active} working={refs.filter((r) => busy[`dir-${r.id}`]).map((r) => r.id)} onPick={pickRef} onFind={() => setMain('references')} />}
             {(tool === 'Light' || tool === 'Colour' || tool === 'Finish') && <Tune tool={tool} config={cfg} onChange={change} />}
             {tool === 'Curve' && <CurveBar config={cfg} bins={before?.bins} onChange={change} />}
-            {tool === 'Masks' && <MaskBar masks={cfg.masks} selected={mask?.id ?? null} onSelect={(id) => { setMaskId(id); setBrush((b) => ({ ...b, on: false, erase: false, edit: false, take: false })) }} onTurn={() => showMask && setShowMask(false)} onChange={(masks) => change({ ...cfg, masks })}
+            {tool === 'Masks' && <MaskBar masks={cfg.masks} selected={mask?.id ?? null} brush={brush} onBrush={(b) => { setBrush(b); setView('edited'); setShowMask(true) }} onDelete={(id) => { change({ ...cfg, masks: cfg.masks.filter((x) => x.id !== id) }); setMaskId(null); setBrush((b) => ({ ...b, on: false, erase: false, edit: false, take: false })) }} onSelect={(id) => { setMaskId(id); setBrush((b) => ({ ...b, on: false, erase: false, edit: false, take: false })) }} onTurn={() => showMask && setShowMask(false)} onChange={(masks) => change({ ...cfg, masks })}
               onAdd={(m) => { change({ ...cfg, masks: [...cfg.masks, m] }); setMaskId(m.id); setShowMask(true); setView('edited'); setBrush((b) => ({ ...b, on: false, erase: false, edit: false, take: false })); if (!narrow()) setSide('detail') }} />}
           </div>
           <Tabs label="Tools" tabs={TOOLS.map((t) => [t, t])} now={tool} onGo={showTool}
@@ -458,6 +458,7 @@ function Start({ over, adding, error, spaces, back, fly, onGone, onOpen }: { ove
           <p>One or many. Fujifilm RAF, JPG, PNG or WebP. {PUBLIC && plain ? 'No account needed. Your photos and videos stay in this browser.' : PUBLIC ? 'No account needed. Your photos stay in this browser; only if you are signed in to Claude and use an AI tool does a smaller copy go to Claude.' : 'They stay in this browser; a smaller copy of each photo you open goes to Claude for the analysis.'}</p>
           <div className="go">{busy ? <span className="busy-bar w-60" role="status" aria-label="Opening your photos" /> : <><button className="btn-main !px-6 !py-3" onClick={onOpen}>Choose photos</button>{back && <button className="quiet" onClick={back}>Back to your photos</button>}</>}</div>
           {error && <Notice bad>{error}</Notice>}
+          <p className="num mt-2 text-sm">Version {VERSION}</p>
         </div>
       </div>
       <Steps steps={EDIT_STEPS} still={!!fly} />

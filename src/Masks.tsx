@@ -77,7 +77,7 @@ export function MaskPanel({ masks, selected, show, brush, onShow, onBrush, onSel
             <label className="ml-1 flex items-center gap-2"><input type="checkbox" className="accent-powder" checked={brush.snap} onChange={(e) => onBrush({ ...brush, snap: e.target.checked })} />Select whole objects</label>
           </div>
           <Slider label="Brush size" min={1} max={40} reset={6} value={Math.round(brush.size * 100)} onChange={(v) => onBrush({ ...brush, size: v / 100 })} />
-          {!brush.snap && <Slider label="Brush softness" min={0} max={100} reset={60} value={brush.feather} onChange={(v) => onBrush({ ...brush, feather: v })} />}
+          {!brush.snap && !brush.erase && <Slider label="Brush softness" min={0} max={100} reset={60} value={brush.feather} onChange={(v) => onBrush({ ...brush, feather: v })} />}
         </div>}
         {outlined(m) && <Slider label="Grow or shrink" min={-100} max={100} value={m.grow ?? 0} onChange={(v) => set({ grow: v })} />}
         {(m.type === 'object' || m.type === 'shape' || m.type === 'radial' || m.type === 'brightness' || m.type === 'colour') && <Slider label="Soft edge" min={0} max={100} reset={m.type === 'object' || m.type === 'shape' ? 4 : 50} value={m.feather} onChange={(v) => set({ feather: v })} />}
@@ -144,12 +144,14 @@ export function MaskLayer({ mask: m, ratio, show, brush, photo, onChange, onDraw
   const near = (p: Point, q: Point) => far(p, q) < 16
   const turn = ((m.angle ?? 0) * Math.PI) / 180
   const side: Point = [m.a[0] + m.b[0] * Math.cos(turn), m.a[1] + m.b[0] * ratio * Math.sin(turn)], end: Point = [m.a[0] - (m.b[1] * Math.sin(turn)) / ratio, m.a[1] + m.b[1] * Math.cos(turn)]
+  // The eraser has a firm edge, so going over a soft stroke takes its rim away too.
+  const soft = () => (erase.current ? Math.min(brush.feather, 10) : brush.feather)
   const wetLine = (closed = false) => {
     const c = wet.current!, b = px(), p = stroke.current
     if (c.width !== Math.round(b.width)) { c.width = Math.round(b.width); c.height = Math.round(b.height) }
     const x = c.getContext('2d')!
     x.clearRect(0, 0, c.width, c.height)
-    x.strokeStyle = erase.current ? '#fff' : 'rgb(255,70,60)'; x.lineWidth = closed ? 2 : 2 * brush.size * Math.max(b.width, b.height) * (1 - (brush.snap ? 0 : brush.feather) / 220); x.lineCap = x.lineJoin = 'round'
+    x.strokeStyle = erase.current ? '#fff' : 'rgb(255,70,60)'; x.lineWidth = closed ? 2 : 2 * brush.size * Math.max(b.width, b.height) * (1 - (brush.snap ? 0 : soft()) / 220); x.lineCap = x.lineJoin = 'round'
     x.beginPath(); x.moveTo(p[0][0] * c.width, p[0][1] * c.height); p.forEach((q) => x.lineTo(q[0] * c.width, q[1] * c.height)); if (p.length === 1) x.lineTo(p[0][0] * c.width + 0.1, p[0][1] * c.height)
     if (closed) { x.fillStyle = 'rgb(255 70 60 / 0.35)'; x.fill() } x.stroke()
   }
@@ -216,7 +218,7 @@ export function MaskLayer({ mask: m, ratio, show, brush, photo, onChange, onDraw
     const k = drag.current, p = stroke.current
     drag.current = null; grab.current = null
     if (k === 'paint' && brush.snap) { const n = Math.min(8, p.length); find({ points: Array.from({ length: n }, (_, i) => p[Math.round((i * (p.length - 1)) / Math.max(1, n - 1))]) }, erase.current) }
-    else if (k === 'paint') onChange({ ...m, strokes: [...m.strokes, { size: brush.size, feather: brush.feather, erase: erase.current, points: p }] })
+    else if (k === 'paint') onChange({ ...m, strokes: [...m.strokes, { size: brush.size, feather: soft(), erase: erase.current, points: p }] })
     if (k === 'object') { const f = frame; setFrame(null); if (f) find({ points: [], box: [[Math.min(f[0][0], f[1][0]), Math.min(f[0][1], f[1][1])], [Math.max(f[0][0], f[1][0]), Math.max(f[0][1], f[1][1])]] }, erase.current); else find({ points: [p[0]] }, erase.current) }
     if (k === 'lasso') { const q = p.length > 5 ? simplify(p, ratio, 0.003) : []; if (q.length > 2) onChange({ ...m, strokes: [...m.strokes, { size: 0, feather: 0, erase: erase.current, points: [], area: [q] }] }); else wet.current!.width = 1 }
   }
