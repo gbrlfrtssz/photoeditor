@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { downloadsReady, sampleReady } from './claude'
 import { IconButton } from './chrome'
+import { zip } from './zip'
 
 /** The version anyone can open with a link, on claude.ai or as a plain website. It needs no account: what Claude does only appears for people who have it. Built with `vite build --mode public`. */
 export const PUBLIC = import.meta.env.MODE === 'public'
@@ -28,6 +29,15 @@ export const canSave = async () => !loose && ((plain && PUBLIC) || !!(await save
 export async function save(files: Kept[]): Promise<'saved' | 'shown'> {
   if (iphone && show) { show(files); return 'shown' }
   return download(files)
+}
+/** A colour table. Claude hands over a ZIP, because it does not save .cube files. */
+export async function saveCube(name: string, text: string): Promise<'zip' | 'file'> {
+  const data = new Blob([text], { type: 'text/plain' })
+  if (PUBLIC && plain) { await download([{ name, data }]); return 'file' }
+  const d = await saver()
+  if (!d) throw new Error('This view cannot save this file. Open gbrlfrtssz.github.io/photoeditor to save it.')
+  await d.save({ filename: name.replace(/\.cube$/, '.zip'), data: await zip([{ name, data }]) })
+  return 'zip'
 }
 async function download(files: Kept[]): Promise<'saved' | 'shown'> {
   if (PUBLIC && plain) {

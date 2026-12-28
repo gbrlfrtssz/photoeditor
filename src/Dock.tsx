@@ -9,8 +9,8 @@ import { Mark } from './pencil'
 import type { Bins } from './Scope'
 import type { Config, Mask, MaskKey, MaskType, Wheel } from './types'
 
-export type Tool = 'Looks' | 'References' | 'Light' | 'Colour' | 'Curve' | 'Masks' | 'Finish'
-export const TOOLS: Tool[] = ['Looks', 'References', 'Light', 'Colour', 'Curve', 'Masks', 'Finish']
+export type Tool = 'Crop' | 'Remove' | 'Lens' | 'Looks' | 'References' | 'Light' | 'Colour' | 'Curve' | 'Masks' | 'Finish'
+export const TOOLS: Tool[] = ['Looks', 'References', 'Crop', 'Light', 'Colour', 'Curve', 'Masks', 'Remove', 'Lens', 'Finish']
 const knob = (c: Control): Knob => ({ key: c.key, label: c.label, min: c.min, max: c.max, unit: c.step ?? 1, reset: c.key === 'grain_size' ? 25 : 0 })
 const SETS = { Light: LIGHT.map(knob), Colour: COLOUR.map(knob), Finish: [...DETAIL, ...EFFECTS].map(knob) }
 const PARTS: [keyof Wheel, string][] = [['hue', 'Hue'], ['saturation', 'Strength'], ['luminance', 'Brightness']]

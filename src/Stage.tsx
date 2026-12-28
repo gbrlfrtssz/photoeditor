@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties, type Keyb
 import { run } from './engineClient'
 import { engine } from './thumbs'
 import { calm } from './pencil'
+import { neutral } from './config'
+import { changes, type Geo, type Mode } from './geo'
 import type { Config, Photo, Reference } from './types'
 
 export type View = 'compare' | 'original' | 'edited' | 'side'
@@ -9,22 +11,24 @@ export type View = 'compare' | 'original' | 'edited' | 'side'
 export interface Zoom { z: number; x: number; y: number; seen: number }
 export const FIT: Zoom = { z: 1, x: 0, y: 0, seen: 1 }
 
+interface Want { id: string; config: Config; size: number; geo?: Geo; mode: Mode }
 const DRAFT = 900, FULL = 1600
 /** Keeps drawing the newest settings while a slider moves, at a size this computer can keep up with, then a full preview once it settles. */
-export function useEdited(photo: Photo | null, config: Config, untouched: boolean) {
-  const [out, setOut] = useState<{ url: string; id: string } | null>(null)
+export function useEdited(photo: Photo | null, config: Config, plain: boolean, geo: Geo, mode: Mode) {
+  const turned = changes(geo, mode), untouched = plain && !turned, frame = photo ? photo.id + mode : '', geoKey = turned ? JSON.stringify(mode === 'crop' ? geo : { ...geo, rect: 0, aspect: 0 }) : '', latest = useRef(geo); latest.current = geo
+  const [out, setOut] = useState<{ url: string; id: string } | null>(null), [was, setWas] = useState<{ url: string; key: string } | null>(null)
   const [error, setError] = useState('')
-  const job = useRef({ live: '', running: false, draft: DRAFT, want: null as null | { id: string; config: Config; size: number } })
-  const ask = useCallback(async (want: { id: string; config: Config; size: number }) => {
+  const job = useRef({ live: '', running: false, draft: DRAFT, want: null as null | Want })
+  const ask = useCallback(async (want: Want) => {
     const j = job.current
     j.want = want
     if (j.running) return
     j.running = engine.drawing = true
     while (j.want) {
-      const w: { id: string; config: Config; size: number } = j.want, t = performance.now()
+      const w: Want = j.want, t = performance.now()
       j.want = null
       try {
-        const url = URL.createObjectURL(await run<Blob>('render', { config: w.config, size: w.size }))
+        const url = URL.createObjectURL(await run<Blob>('render', { config: w.config, size: w.size, geo: w.geo, mode: w.mode }))
         if (w.size === j.draft) { const to = Math.round(Math.min(DRAFT, Math.max(420, j.draft * Math.sqrt(110 / Math.max(20, performance.now() - t))))); if (Math.abs(to - j.draft) > 0.12 * j.draft || to === DRAFT) j.draft = to }
         const im = new Image()
         im.src = url
@@ -39,14 +43,24 @@ export function useEdited(photo: Photo | null, config: Config, untouched: boolea
   useEffect(() => {
     const j = job.current
     if (!photo || untouched) { j.live = ''; j.want = null; setError(''); setOut(null); return }
-    j.live = photo.id
-    ask({ id: photo.id, config, size: j.draft })
-    const settle = setTimeout(() => ask({ id: photo.id, config, size: FULL }), 280)
+    j.live = frame
+    const w = { id: frame, config, geo: turned ? latest.current : undefined, mode }
+    ask({ ...w, size: j.draft })
+    const settle = setTimeout(() => ask({ ...w, size: FULL }), 280)
     return () => clearTimeout(settle)
-  }, [photo, config, untouched, ask])
+  }, [photo, config, untouched, geoKey, frame, ask])
   useEffect(() => () => { if (out) URL.revokeObjectURL(out.url) }, [out])
-  const original = photo?.url ?? ''
-  return { edited: !untouched && out && out.id === photo?.id ? out.url : original, original, error }
+  // The photo before the edit, in the same frame.
+  const wasKey = photo && turned ? photo.url + mode + geoKey : ''
+  useEffect(() => {
+    if (!wasKey) return setWas(null)
+    let gone = false
+    const t = setTimeout(async () => { try { const b = await run<Blob>('render', { config: neutral(), size: FULL, geo: latest.current, mode }); if (!gone) setWas({ url: URL.createObjectURL(b), key: wasKey }) } catch { /* the edited picture says what is wrong */ } }, 420)
+    return () => { gone = true; clearTimeout(t) }
+  }, [wasKey])
+  useEffect(() => () => { if (was) URL.revokeObjectURL(was.url) }, [was])
+  const file = photo?.url ?? '', original = turned && was?.key === wasKey ? was.url : file
+  return { edited: !untouched && out && out.id === frame ? out.url : original, original, error }
 }
 
 /** The edited photo. When another look is chosen, the new one sweeps across the one before. */

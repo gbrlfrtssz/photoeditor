@@ -3,6 +3,7 @@ import { useEffect, useRef, type ButtonHTMLAttributes, type ReactNode } from 're
 const PATHS = {
   undo: 'M7 4 3.5 7.5 7 11M4 7.5h7a4.5 4.5 0 0 1 0 9H7', redo: 'M13 4l3.5 3.5L13 11M16 7.5H9a4.5 4.5 0 0 0 0 9h4',
   left: 'M3 4h14v12H3zM8 4v12M4.8 7h1.4M4.8 9.5h1.4', right: 'M3 4h14v12H3zM12 4v12M13.8 7h1.4M13.8 9.5h1.4', below: 'M3 4h14v12H3zM3 11h14M6 13.5h8',
+  turn: 'M7 8h9v8H7zM4 11V8a4 4 0 0 1 4-4h3M9 2l2.200 2L9 6', flip: 'M10 3v14M7.500 6 3 14h4.500zM12.500 6 17 14h-4.500z', keep: 'M6 3.500h8v13l-4-3-4 3zM10 6v4M8 8h4', saved: 'm4.500 10.500 3.500 3.500 7.500-8',
   plus: 'M10 4.5v11M4.5 10h11', minus: 'M4.5 10h11', focus: 'M4 8V4h4M12 4h4v4M16 12v4h-4M8 16H4v-4', exit: 'M8 4v4H4M16 8h-4V4M12 16v-4h4M4 12h4v4',
   eye: 'M2.5 10S5.500 5 10 5s7.500 5 7.500 5-3 5-7.500 5-7.500-5-7.500-5zM10 7.800a2.200 2.200 0 1 0 0 4.400 2.200 2.200 0 0 0 0-4.400z',
   hand: 'M6.500 10V5.500a1.200 1.200 0 0 1 2.400 0V9 4.200a1.200 1.200 0 0 1 2.400 0V9 5a1.200 1.200 0 0 1 2.400 0v6c0 3-1.500 5.500-4.500 5.500-2.500 0-3.500-1.300-5.200-4.500-.6-1.300 1.200-2.200 2-1z',
@@ -10,7 +11,7 @@ const PATHS = {
   split: 'M3 4h14v12H3zM10 2.500v15M8 8.500 6.300 10 8 11.500M12 8.500l1.700 1.500-1.700 1.500', side: 'M2.500 5h6.500v10H2.500zM11 5h6.500v10H11z', grid: 'M3 4h6v5H3zM11 4h6v5h-6zM3 11h6v5H3zM11 11h6v5h-6z', find: 'M9 4a5 5 0 1 0 0 10A5 5 0 0 0 9 4zM12.700 12.700 17 17M9 7v4M7 9h4', photo: 'M3 4.500h14v11H3zM3 13l4-4 3.500 3.500L13 10l4 3.500M13 7.500h.5', video: 'M3 5h9.500v10H3zM12.500 8.800 17 6.500v7l-4.500-2.300', motion: 'M3 6h6M2 10h5M3 14h6M11 5.500h6v9h-6z', close: 'M5 5l10 10M15 5 5 15', bin: 'M4 6h12M8 6V4h4v2M5.500 6l.7 10.500h7.600L14.500 6M8.500 9v4.500M11.500 9v4.500',
 }
 /** Shown on the start screen. Raise it with every change that is published. */
-export const VERSION = '1.3'
+export const VERSION = '1.4'
 export type IconName = keyof typeof PATHS
 export const Icon = ({ name }: { name: IconName }) => <svg viewBox="0 0 20 20" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={PATHS[name]} /></svg>
 export const IconButton = ({ icon, label, keys, className = '', ...p }: { icon: IconName; label: string; keys?: string } & ButtonHTMLAttributes<HTMLButtonElement>) => (

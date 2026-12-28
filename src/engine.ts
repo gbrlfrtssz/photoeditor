@@ -2,6 +2,7 @@
    Tone and colour maths adapted from MirrorLab (MIT, (c) 2025 Pranav Dwivedi, github.com/pronzzz/mirrorlab).
    Order: noise reduction, dehaze, clarity, texture, sharpening; then tone and colour through a 3D LUT; then glow (scatter.ts), vignette and grain.
    Radii are fractions of the long edge, so a small preview matches the full export. */
+import { brighten, lightOn, warp, type Geo, type Mode } from './geo'
 import { glow } from './scatter'
 import { BANDS, ZONES, neutral, spline } from './config'
 import { ORDER, TABLES } from './films'
@@ -414,7 +415,26 @@ function colour(src: Pic, c: Config): Pic {
   return p
 }
 /** Returns a new picture; the input is never modified. */
-export function render(src: Pic, c: Config): Pic { return finish(glow(coloured(src, c), src, c), c) }
+// The colours of the last few pictures, before the frame is drawn, so turning a photo does not edit it again at every step.
+const drawn = new WeakMap<Pic, { key: string; pic: Pic }>(), lit = new WeakMap<Pic, { key: string; pic: Pic }>()
+/** The whole edit. With a `geo`, also the lens, the turn and the crop; vignette and grain belong to the finished frame, so they come last. */
+export function render(src: Pic, c: Config, geo?: Geo | null, mode: Mode = 'crop', fine = false): Pic {
+  let from = src
+  if (geo && lightOn(geo)) {
+    const key = JSON.stringify([geo.lens.vignetting, geo.lens.profile!.light]), was = lit.get(src)
+    from = was?.key === key ? was.pic : brighten(src, geo)
+    if (!fine) lit.set(src, { key, pic: from })
+  }
+  const key = JSON.stringify({ ...c, vignette: 0, grain: 0, grain_size: 0 }), was = drawn.get(from), pic = was?.key === key ? was.pic : glow(coloured(from, c), from, c)
+  if (!fine) drawn.set(from, { key, pic })
+  return finish(geo ? warp(pic, geo, mode, fine) : pic, mode === 'whole' ? { ...c, vignette: 0 } : c)
+}
+/** The colours of an edit as a table for video editors. */
+export function cube(c: Config, name: string, n = 33): string {
+  const f = look3({ ...c, masks: [] }), o = [0, 0, 0], lines = [`TITLE "${name.replace(/[^\x20-\x7e]|"/g, '')}"`, '# Afterframe. For footage in Rec.709 or sRGB.', `LUT_3D_SIZE ${n}`, 'DOMAIN_MIN 0 0 0', 'DOMAIN_MAX 1 1 1']
+  for (let b = 0; b < n; b++) for (let g = 0; g < n; g++) for (let r = 0; r < n; r++) { f(r / (n - 1), g / (n - 1), b / (n - 1), o, 0); lines.push(o.map((v) => clip(v).toFixed(6)).join(' ')) }
+  return lines.join('\n') + '\n'
+}
 
 /** Average colour around a point, for the colour range. */
 export function pick(src: Pic, x: number, y: number) {

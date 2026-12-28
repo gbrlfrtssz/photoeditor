@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { Icon } from './chrome'
 import { calm, Mark } from './pencil'
 import { recipeConfig, RECIPES, SIMS, type Recipe } from './recipeData'
@@ -41,11 +41,11 @@ export function useStrip(chosen: string) {
   return rail
 }
 /** The looks under the photo, each one shown on this photo. */
-export function Strip({ photo, looks, active, onPick, onAll }: { photo: Photo; looks: Look[]; active: string; onPick: (l: Look) => void; onAll: () => void }) {
-  const rail = useStrip(active), known = looks.filter((l) => l.recipe), list = [looks[0], ...known.filter((l) => l.id === active && !FAVES.includes(l.name)), ...FAVES.flatMap((n) => known.find((l) => l.name === n) ?? [])]
+export function Strip({ photo, looks, active, onPick, onAll, onKeep }: { onKeep?: () => void; photo: Photo; looks: Look[]; active: string; onPick: (l: Look) => void; onAll: () => void }) {
+  const rail = useStrip(active), known = looks.filter((l) => l.recipe), mine = looks.filter((l) => l.group === 'My looks'), list = [looks[0], ...mine, ...known.filter((l) => l.id === active && !FAVES.includes(l.name)), ...FAVES.flatMap((n) => known.find((l) => l.name === n) ?? [])]
   return (
     <div ref={rail} className="strip" aria-label="Film looks" role="group">
-      {list.map((l) => <button key={l.id} aria-pressed={l.id === active} title={l.name} onClick={() => onPick(l)}><span className="pic"><Frame photo={photo.url} id={l.thumbKey ?? l.id} config={l.config} src={l.src} on={l.id === active} /></span><span className="cap">{l.name}</span></button>)}
+      {list.map((l, i) => <Fragment key={l.id}>{i === 1 && onKeep && <button onClick={onKeep}><span className="pic box"><Icon name="keep" /></span><span className="cap">Save this look</span></button>}<button aria-pressed={l.id === active} title={l.name} onClick={() => onPick(l)}><span className="pic"><Frame photo={photo.url} id={l.thumbKey ?? l.id} config={l.config} src={l.src} on={l.id === active} /></span><span className="cap">{l.group === 'My looks' && <svg viewBox="0 0 20 20" width="13" height="13" fill="currentColor" className="mr-1 -mt-0.5 inline text-powder" aria-label="My look:"><path d="M5.500 3h9v14L10 13.500 5.500 17z" /></svg>}{l.name}</span></button></Fragment>)}
       <button onClick={onAll}><span className="pic box"><Icon name="grid" /></span><span className="cap">All {RECIPES.length} films</span></button>
     </div>
   )

@@ -30,7 +30,7 @@ export type Config = Record<NumericKey, number> & {
   film_amount: number
   glow: Glow
 }
-export interface Photo { id: string; name: string; format: string; width: number; height: number; bytes: number; exif: { label: string; value: string }[]; segment: Uint8Array | null; raf: boolean; film: string | null; measured: Measured; blob: Blob; url: string }
+export interface Photo { id: string; name: string; format: string; width: number; height: number; bytes: number; exif: { label: string; value: string }[]; segment: Uint8Array | null; raf: boolean; shot: import('./exif').Shot; film: string | null; measured: Measured; blob: Blob; url: string }
 export interface Measured { black_level: number; white_level: number; median_brightness: number; contrast_range: number; average_chroma: number; clipped_shadows_pct: number; clipped_highlights_pct: number; palette: string[]; black_and_white: boolean; casts: Record<Zone, { green_red: number; blue_yellow: number }> }
 export interface Analysis {
   main_subject: string; environment: string; category: string; composition: string; lighting: string; colour_palette: string; colour_temperature: string

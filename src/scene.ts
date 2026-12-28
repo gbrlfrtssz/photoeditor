@@ -20,6 +20,12 @@ export function baseTone(v: number) {
   return table[i] + (table[i + 1] - table[i]) * (f - i)
 }
 
+let back: Float32Array | null = null
+/** The other way: from a screen value 0..255 to the scene value that looks like it. */
+export function unTone() {
+  return (back ??= Float32Array.from({ length: 256 }, (_, i) => { let a = 0, b = 1.37; for (let k = 0; k < 24; k++) { const m = (a + b) / 2; if (baseTone(m) * 255 < i) a = m; else b = m } return b * SCENE_WHITE }))
+}
+
 /** The whole edit for one scene colour (1 = SCENE_WHITE). Writes a screen colour, 0..1. */
 export function sceneLook(c: Config) {
   const t = c.temperature / 100, m = c.tint / 100, raw = [(1 + 0.35 * t) * (1 + 0.1 * m), 1 - 0.3 * m, (1 - 0.35 * t) * (1 + 0.1 * m)]

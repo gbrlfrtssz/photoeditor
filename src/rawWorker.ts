@@ -1,4 +1,4 @@
-/* Decodes one Fujifilm RAF from its sensor data, then ends. It runs apart from the photo engine, so the camera JPEG stays editable meanwhile
+/* Decodes one RAW from its sensor data, then ends. It runs apart from the photo engine, so the camera JPEG stays editable meanwhile
    and closing this worker gives all the decoder's memory back at once. */
 import init from './vendor/libraw'
 import { baseTone, SCENE_WHITE } from './scene'
@@ -32,7 +32,7 @@ async function decode(file: Blob, jpeg: Blob, wasm: ArrayBuffer) {
   const lib = await new Promise<Awaited<ReturnType<typeof init>>>((yes, no) => {
     init({ print: () => {}, printErr: () => {}, instantiateWasm: (imports, done) => { WebAssembly.instantiate(compiled, imports).then(done, no); return {} } }).then(yes, no)
   })
-  const bytes = new Uint8Array(await file.arrayBuffer()), crop = cameraCrop(new DataView(bytes.buffer)), raw = new lib.LibRaw()
+  const bytes = new Uint8Array(await file.arrayBuffer()), crop = new TextDecoder().decode(bytes.subarray(0, 15)) === 'FUJIFILMCCD-RAW' ? cameraCrop(new DataView(bytes.buffer)) : null, raw = new lib.LibRaw()
   send({ step: 'Developing the sensor data…' })
   // Camera white balance, sRGB primaries, 16 bit, no automatic brightening, single-pass X-Trans interpolation, clipped highlights blended to neutral.
   raw.open(bytes, { useCameraWb: true, outputColor: 1, outputBps: 16, noAutoBright: true, userQual: 2, highlight: 2 })
