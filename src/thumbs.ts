@@ -6,7 +6,12 @@ export const engine = { drawing: false }
 let owner = '', chain: Promise<unknown> = Promise.resolve()
 const cache = new Map<string, Promise<string>>()
 
+/** Pictures that are not the open photo, such as a frame of a video, bring their own way to make and keep these. */
+export const makers = new Map<string, (key: string, config: () => Config) => Promise<string>>()
+
 export function thumb(photo: string, key: string, config: () => Config): Promise<string> {
+  const own = makers.get(photo)
+  if (own) return own(key, config)
   if (photo !== owner) { cache.forEach((p) => p.then(URL.revokeObjectURL, () => {})); cache.clear(); owner = photo }
   const hit = cache.get(key)
   if (hit) return hit

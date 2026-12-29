@@ -30,12 +30,12 @@ export function StyleVideos({ refs, links, sheet, sheets, busy, onFiles, onRemov
 
 export interface Wishes { idea: string; seconds: string; talk: boolean; lang: string }
 /** The first screen of the reel: what goes in, what it should look like, and go. */
-export default function ReelStart({ spaces, over, media, styles, wishes, onWishes, busy, error, stop, roll, onFiles, onDrop, onCreate, onQuick }: { spaces: ReactNode; over: boolean; media: Media[]; styles: ReactNode; wishes: Wishes; onWishes: (w: Partial<Wishes>) => void; busy: string; error: string; stop?: ReactNode; roll: number; onFiles: (f: File[]) => void; onDrop: (m: Media) => void; onCreate: () => void; onQuick: () => void }) {
+export default function ReelStart({ back, spaces, over, media, styles, wishes, onWishes, busy, error, stop, roll, onFiles, onDrop, onCreate, onQuick }: { back?: ReactNode; spaces: ReactNode; over: boolean; media: Media[]; styles: ReactNode; wishes: Wishes; onWishes: (w: Partial<Wishes>) => void; busy: string; error: string; stop?: ReactNode; roll: number; onFiles: (f: File[]) => void; onDrop: (m: Media) => void; onCreate: () => void; onQuick: () => void }) {
   const ai = useAI(), [at, setAt] = useState(0), clips = media.some((m) => m.kind === 'clip'), ready = media.length > 0 || roll > 0
   const col = (i: number, title: string, body: ReactNode) => <li key={i} className={`${i === at ? 'on' : ''} !block`} onPointerEnter={() => setAt(i)}><span className="relative block"><Art draw={REEL_STEPS[i][1]} />{i === at && <Mark />}</span><h2 className="mt-3 mb-2 text-[21px] font-medium">{i + 1}. {title}</h2>{body}</li>
   return (
     <section className={`blue ${over ? 'over' : ''}`} aria-label="Make a reel">
-      <div className="top"><p className="brand"><Logo /><span>Afterframe</span></p>{spaces}<i /></div>
+      <div className="top"><p className="brand"><Logo /><span>Afterframe</span></p>{spaces}{back ?? <i />}</div>
       <div className="hero"><h1>Cut a reel</h1><p className="act text-dim">Your photos and clips, in the style of reels you like. Cuts, captions, sound effects and music are done for you, and you see the storyboard first.</p></div>
       <ol className="steps three reel-steps">
         {col(0, 'Your photos and clips', <>

@@ -75,10 +75,10 @@ function Sweep({ src, look, photo }: { src: string; look: string; photo: string 
   return <><img ref={img} src={src} alt="Edited" className="size-full object-contain" draggable={false} onLoad={loaded} /><canvas ref={old} width={1} height={1} className="pointer-events-none invisible absolute inset-0 size-full" aria-hidden /></>
 }
 
-const Tag = ({ children, right }: { children: ReactNode; right?: boolean }) => <span className={`narrow pointer-events-none absolute top-3 z-10 rounded-full bg-[#131313]/85 px-3 py-1 font-medium text-white ${right ? 'right-3' : 'left-3'}`}>{children}</span>
+export const Tag = ({ children, right }: { children: ReactNode; right?: boolean }) => <span className={`narrow pointer-events-none absolute top-3 z-10 rounded-full bg-[#131313]/85 px-3 py-1 font-medium text-white ${right ? 'right-3' : 'left-3'}`}>{children}</span>
 
 /** The picture box has the exact size and place of the photo on screen, also when zoomed, so pointer positions inside it stay true. */
-const Frame = ({ src, label, ratio, zoom, children, tags }: { src?: string; label: string; ratio: number; zoom: Zoom; children?: ReactNode; tags?: ReactNode }) => (
+export const Frame = ({ src, label, ratio, zoom, children, tags }: { src?: string; label: string; ratio: number; zoom: Zoom; children?: ReactNode; tags?: ReactNode }) => (
   <div data-frame className="relative size-full overflow-hidden" style={{ containerType: 'size' }}>
     <div data-box className="absolute top-1/2 left-1/2 overflow-hidden" style={{ width: `calc(min(100cqw, 100cqh * ${ratio}) * ${zoom.z})`, aspectRatio: ratio, transform: `translate(${(zoom.x - 0.5) * 100}%, ${(zoom.y - 0.5) * 100}%)` } as CSSProperties}>
       {children ?? <img src={src} alt={label} className="size-full object-contain" draggable={false} />}
@@ -88,7 +88,7 @@ const Frame = ({ src, label, ratio, zoom, children, tags }: { src?: string; labe
   </div>
 )
 
-function Compare({ before, after, at, zoom, onMove }: { before: string; after: string; at: number; zoom: Zoom; onMove: (v: number) => void }) {
+export function Compare({ before, after, at, zoom, onMove, children }: { children?: ReactNode; before?: string; after?: string; at: number; zoom: Zoom; onMove: (v: number) => void }) {
   const box = useRef<HTMLDivElement>(null), drag = useRef(false)
   const lo = 0.5 - zoom.x - zoom.seen / 2, p = Math.min(lo + zoom.seen * 0.985, Math.max(lo + zoom.seen * 0.015, zoom.z === 1 ? at : lo + at * zoom.seen))
   const go = (e: PointerEvent) => { const b = box.current!.getBoundingClientRect(), v = (e.clientX - b.left) / b.width; onMove(Math.min(1, Math.max(0, zoom.z === 1 ? v : (v - lo) / zoom.seen))) }
@@ -97,8 +97,8 @@ function Compare({ before, after, at, zoom, onMove }: { before: string; after: s
     <div ref={box} className={`absolute inset-0 touch-none select-none ${zoom.z === 1 ? 'cursor-ew-resize' : ''}`}
       onPointerDown={(e) => { if (e.button || (zoom.z !== 1 && !(e.target as HTMLElement).closest('[data-divider]'))) return; e.stopPropagation(); e.currentTarget.setPointerCapture(e.pointerId); drag.current = true; go(e) }}
       onPointerMove={(e) => drag.current && go(e)} onPointerUp={() => (drag.current = false)} onPointerCancel={() => (drag.current = false)}>
-      <img src={before} alt="Before" className="absolute inset-0 size-full" draggable={false} />
-      <img src={after} alt="After" className="absolute inset-0 size-full" style={{ clipPath: `inset(0 0 0 ${p * 100}%)` }} draggable={false} />
+      {children ?? <><img src={before} alt="Before" className="absolute inset-0 size-full" draggable={false} />
+      <img src={after} alt="After" className="absolute inset-0 size-full" style={{ clipPath: `inset(0 0 0 ${p * 100}%)` }} draggable={false} /></>}
       <div data-divider role="slider" tabIndex={0} aria-label="Before and after divider" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(at * 100)} onKeyDown={key} className="absolute inset-y-0 z-10 w-7 -translate-x-1/2 cursor-ew-resize focus-visible:outline-offset-[-4px]" style={{ left: `${p * 100}%` }}>
         <span className="absolute inset-y-0 left-1/2 w-0.5 -translate-x-1/2 bg-white" />
         <span className="absolute top-1/2 left-1/2 h-10 w-5 -translate-1/2 rounded-[9px] bg-white" />

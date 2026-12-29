@@ -1,5 +1,5 @@
 import { neutral } from './config'
-import { cube, maskAlpha, measure, pick, render, resize, solve, type Pic } from './engine'
+import { cube, maskAlpha, measure, pick, render, resize, solve, type Pic, table } from './engine'
 import { seen, unTone } from './scene'
 import type { Kind, Patch } from './erase'
 import type { Geo, Mode } from './geo'
@@ -103,6 +103,7 @@ const ops = {
     return o.getImageData(0, 0, n, n)
   },
   async cube({ config, name }: { config: Config; name: string }) { return cube(config, name) },
+  async table({ config }: { config: Config }) { return table(config) },
   async leave({ id }: { id: string }) { kept.delete(id) },
   /** A finished file for any photo of the roll: from memory if it is still there, or from its file or its developed RAW. */
   async finish({ id, file, scene, raw, config, type, quality, geo, spots = [] }: { geo?: Geo; spots?: Patch[]; id?: string; file?: Blob; scene?: { data: Uint16Array; width: number; height: number }; raw: boolean; config: Config; type: string; quality: number }) {

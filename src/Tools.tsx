@@ -122,10 +122,10 @@ export function LensSheet({ now, camera, onPick, onClose }: { now: string; camer
       {list.slice(0, 80).map((l) => <li key={l.n + l.c}><button className="row" aria-pressed={l.n === now} onClick={() => onPick(l)}>{l.n}{l.n === now && <svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden><path d="m4 10.500 4 4 8-9" /></svg>}</button></li>)}
       <li className="py-3 text-dim">{bad ? 'The list of lenses did not load. Close this and try again.' : !all ? 'Loading the list…' : !list.length ? 'No lens with that name. Set it by hand instead.' : list.length > 80 ? 'Search to see more.' : ''}</li></ul></Sheet>
 }
-export function SaveSheet({ src, start, onSave, onClose }: { src: string; start: string; onSave: (n: string) => void; onClose: () => void }) {
+export function SaveSheet({ src, start, onSave, onClose, note = 'Keeps light, colour, curves, grain and glow. Crop, masks and removed spots stay with this photo.' }: { note?: string; src: string; start: string; onSave: (n: string) => void; onClose: () => void }) {
   const [n, setN] = useState(start)
   return <Sheet label="Save this look" onClose={onClose}><form onSubmit={(e) => { e.preventDefault(); if (n.trim()) onSave(n.trim()) }}><img src={src} alt="" className="mb-5 aspect-[3/2] w-full object-cover" /><h2>Save this look</h2>
     <input className="field mt-4 mb-3" aria-label="Name of the look" placeholder="Name of the look" maxLength={40} value={n} onChange={(e) => setN(e.target.value)} />
-    <p className="text-dim">Keeps light, colour, curves, grain and glow. Crop, masks and removed spots stay with this photo.</p>
+    <p className="text-dim">{note}</p>
     <div className="mt-5 flex justify-end gap-2"><button type="button" className="quiet" onClick={onClose}>Cancel</button><button className="btn-main" disabled={!n.trim()}>Save look</button></div></form></Sheet>
 }

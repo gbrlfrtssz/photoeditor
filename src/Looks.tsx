@@ -41,7 +41,7 @@ export function useStrip(chosen: string) {
   return rail
 }
 /** The looks under the photo, each one shown on this photo. */
-export function Strip({ photo, looks, active, onPick, onAll, onKeep }: { onKeep?: () => void; photo: Photo; looks: Look[]; active: string; onPick: (l: Look) => void; onAll: () => void }) {
+export function Strip({ photo, looks, active, onPick, onAll, onKeep }: { onKeep?: () => void; photo: Pick<Photo, 'url'>; looks: Look[]; active: string; onPick: (l: Look) => void; onAll: () => void }) {
   const rail = useStrip(active), known = looks.filter((l) => l.recipe), mine = looks.filter((l) => l.group === 'My looks'), list = [looks[0], ...mine, ...known.filter((l) => l.id === active && !FAVES.includes(l.name)), ...FAVES.flatMap((n) => known.find((l) => l.name === n) ?? [])]
   return (
     <div ref={rail} className="strip" aria-label="Film looks" role="group">

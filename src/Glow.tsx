@@ -6,7 +6,7 @@ import { Frame } from './Looks'
 import type { Config, Glow, GlowMode, GlowSet } from './types'
 
 /** What the glow controls need from the page around them. */
-export interface GlowTools { photo: string; bare: boolean; onBare: (v: boolean) => void; comparing: boolean; onCompare: () => void; onMasks: () => void }
+export interface GlowTools { photo: string; bare: boolean; onBare: (v: boolean) => void; comparing: boolean; onCompare: () => void; onMasks?: () => void }
 export const glowMoved = (g: Glow) => JSON.stringify(g) !== JSON.stringify(glowOff())
 const put = (c: Config, v: Partial<Glow>): Config => ({ ...c, glow: { ...c.glow, ...v } })
 /** Moving a slider or choosing a kind turns the glow on: nobody does that to change nothing. */
@@ -36,13 +36,13 @@ export function GlowPanel({ config, tools, onChange }: { config: Config; tools: 
         <p className="mt-2 mb-3 text-dim">{GLOWS.find((x) => x[0] === g.mode)![2]}</p>
         {GLOW_MAIN.map(slider)}
         <details className="fold group/more mt-1"><summary className="flex cursor-pointer list-none items-center gap-2 py-2 font-medium [&::-webkit-details-marker]:hidden"><svg viewBox="0 0 10 10" width="10" height="10" className="text-dim transition-transform group-open/more:rotate-90" aria-hidden><path d="M3 1.500 7 5 3 8.500" fill="none" stroke="currentColor" strokeWidth="1.500" /></svg>Advanced</summary><div>{GLOW_MORE.map(slider)}</div></details>
-        <h5 className="mt-3 mb-1 font-semibold">Where it shows</h5>
+        {tools.onMasks && <><h5 className="mt-3 mb-1 font-semibold">Where it shows</h5>
         <div className="seg" role="group" aria-label="Where the glow shows"><button aria-pressed={g.where === 'all'} onClick={() => onChange(put(config, { where: 'all' }))}>Whole photo</button><button aria-pressed={g.where === 'masks'} onClick={() => onChange(put(config, { where: 'masks' }))}>Only in masks</button></div>
         {none && <p role="status" className="mt-2 text-dim">{config.masks.length ? 'Nothing glows yet. Raise a mask below.' : 'Nothing glows yet. Add a mask, then raise its Glow.'}</p>}
-        {config.masks.length > 0 && <div className="mt-2">{config.masks.map((m) => <Slider key={m.id} label={m.name} min={-100} max={100} value={m.adjust.glow ?? 0} onChange={(v) => onChange({ ...config, masks: config.masks.map((x) => (x.id === m.id ? { ...x, adjust: { ...x.adjust, glow: v } } : x)) })} />)}<p className="narrow text-dim">Above 0 adds glow in that mask, and −100 keeps it out.</p></div>}
+        {config.masks.length > 0 && <div className="mt-2">{config.masks.map((m) => <Slider key={m.id} label={m.name} min={-100} max={100} value={m.adjust.glow ?? 0} onChange={(v) => onChange({ ...config, masks: config.masks.map((x) => (x.id === m.id ? { ...x, adjust: { ...x.adjust, glow: v } } : x)) })} />)}<p className="narrow text-dim">Above 0 adds glow in that mask, and −100 keeps it out.</p></div>}</>}
         {masked.some((m) => m.adjust.glow! > 0) && <label className="mt-2 flex items-center gap-2"><input type="checkbox" className="accent-powder" checked={g.spill} onChange={(e) => onChange(put(config, { spill: e.target.checked }))} />Let light spill past the mask</label>}
         <div className="mt-3 flex flex-wrap gap-2">
-          <button className="btn" onClick={tools.onMasks}>{config.masks.length ? 'Mask tools' : 'Add a mask'}</button>
+          {tools.onMasks && <button className="btn" onClick={tools.onMasks}>{config.masks.length ? 'Mask tools' : 'Add a mask'}</button>}
           <button className="btn" aria-pressed={tools.comparing} onClick={tools.onCompare}>Before and after</button>
           <button className="btn touch-none select-none" aria-pressed={tools.bare} onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); tools.onBare(true) }} onPointerUp={() => tools.onBare(false)} onPointerCancel={() => tools.onBare(false)} onContextMenu={(e) => e.preventDefault()}
             onKeyDown={(e) => { if (e.key === ' ' || e.key === 'Enter') tools.onBare(true) }} onKeyUp={() => tools.onBare(false)} onBlur={() => tools.onBare(false)}>Hold to hide the glow</button>

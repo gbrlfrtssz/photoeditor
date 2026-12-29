@@ -6,6 +6,22 @@ export interface Pixels { data: Uint8ClampedArray; width: number; height: number
 type Kind = 'histogram' | 'waveform' | 'vector'
 
 /** Reads a small copy of a picture on the main thread: about 40,000 pixels, a few milliseconds. */
+export function readPixels(im: CanvasImageSource, wide: number, high: number, c: HTMLCanvasElement): Pixels | null {
+  const s = 240 / Math.max(wide, high)
+  const w = (c.width = Math.max(1, Math.round(wide * s))), h = (c.height = Math.max(1, Math.round(high * s)))
+  const x = c.getContext('2d', { willReadFrequently: true })
+  if (!x) return null
+  x.drawImage(im, 0, 0, w, h)
+  const { data } = x.getImageData(0, 0, w, h), bins: Bins = [new Uint32Array(256), new Uint32Array(256), new Uint32Array(256)]
+  let black = 0, white = 0
+  for (let i = 0; i < data.length; i += 4) {
+    const r = data[i], g = data[i + 1], b = data[i + 2]
+    bins[0][r]++; bins[1][g]++; bins[2][b]++
+    if (r < 2 && g < 2 && b < 2) black++
+    if (r > 253 || g > 253 || b > 253) white++
+  }
+  return { data, width: w, height: h, bins, black: (black / (w * h)) * 100, white: (white / (w * h)) * 100 }
+}
 export function usePixels(url: string): Pixels | null {
   const [out, setOut] = useState<Pixels | null>(null)
   const canvas = useRef<HTMLCanvasElement | null>(null)
@@ -15,20 +31,8 @@ export function usePixels(url: string): Pixels | null {
     const im = new Image()
     im.onload = () => {
       if (stale) return
-      const c = (canvas.current ??= document.createElement('canvas')), s = 240 / Math.max(im.naturalWidth, im.naturalHeight)
-      const w = (c.width = Math.max(1, Math.round(im.naturalWidth * s))), h = (c.height = Math.max(1, Math.round(im.naturalHeight * s)))
-      const x = c.getContext('2d', { willReadFrequently: true })
-      if (!x) return
-      x.drawImage(im, 0, 0, w, h)
-      const { data } = x.getImageData(0, 0, w, h), bins: Bins = [new Uint32Array(256), new Uint32Array(256), new Uint32Array(256)]
-      let black = 0, white = 0
-      for (let i = 0; i < data.length; i += 4) {
-        const r = data[i], g = data[i + 1], b = data[i + 2]
-        bins[0][r]++; bins[1][g]++; bins[2][b]++
-        if (r < 2 && g < 2 && b < 2) black++
-        if (r > 253 || g > 253 || b > 253) white++
-      }
-      setOut({ data, width: w, height: h, bins, black: (black / (w * h)) * 100, white: (white / (w * h)) * 100 })
+      const p = readPixels(im, im.naturalWidth, im.naturalHeight, (canvas.current ??= document.createElement('canvas')))
+      if (p) setOut(p)
     }
     im.src = url
     return () => { stale = true }

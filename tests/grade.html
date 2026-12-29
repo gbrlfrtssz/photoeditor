@@ -1,0 +1,31 @@
+<!doctype html><meta charset="utf-8"><title>Photo engine against video engine</title><script type="module">
+import { render } from '/src/engine.ts'
+import { neutral, glowSet } from '/src/config.ts'
+import { recipeConfig, RECIPES } from '/src/recipeData.ts'
+import { Grader } from '/src/grade/gpu.ts'
+window.compare = async (w, h) => {
+  const c = new OffscreenCanvas(w, h), x = c.getContext('2d'), sky = x.createLinearGradient(0, 0, 0, h)
+  sky.addColorStop(0, '#2a4a7a'); sky.addColorStop(.6, '#e8a060'); sky.addColorStop(1, '#201810'); x.fillStyle = sky; x.fillRect(0, 0, w, h)
+  const R = (i) => (Math.sin(i * 127.1) * 43758.5 % 1 + 1) % 1
+  for (let i = 0; i < 90; i++) { x.fillStyle = `hsl(${R(i) * 360} ${30 + R(i + 9) * 70}% ${15 + R(i + 5) * 75}%)`; x.fillRect(R(i + 1) * w, h * (.4 + R(i + 2) * .6), w * .04 * (1 + R(i + 3)), h * .08) }
+  for (let i = 0; i < 25; i++) { x.fillStyle = '#fff8e8'; x.beginPath(); x.arc(R(i + 50) * w, R(i + 70) * h, w * .006, 0, 7); x.fill() }
+  const src = x.getImageData(0, 0, w, h), g = new Grader(new OffscreenCanvas(w, h)), out = {}, n = neutral
+  const glow = (m) => ({ ...n(), glow: { ...n().glow, on: true, mode: m, [m]: { ...glowSet(m), amount: 80 } } })
+  const rec = (name) => ({ ...recipeConfig(RECIPES.find((r) => r.name === name), null), grain: 0 })
+  const tests = { original: n(), exposure: { ...n(), exposure: .7, contrast: 30, highlights: -40, shadows: 40 }, colour: { ...n(), temperature: 40, tint: -10, vibrance: 50, saturation: 20 }, portra: rec('Kodak Portra 400'), cinestill: rec('CineStill 800T'), trix: rec('Kodak Tri-X 400'),
+    clarity: { ...n(), clarity: 60, texture: 40, dehaze: 30 }, sharp: { ...n(), sharpness: 80 }, noise: { ...n(), noise_reduction: 50 }, vignette: { ...n(), vignette: -60 }, diffusion: glow('diffusion'), bloom: glow('bloom'), halation: glow('halation') }
+  for (const [k, cfg] of Object.entries(tests)) {
+    const a = render({ data: src.data, width: w, height: h }, cfg).data
+    await g.ready(cfg); g.draw(c, w, h, w, h, 0)
+    const y = new OffscreenCanvas(w, h).getContext('2d'); y.drawImage(g.canvas, 0, 0)
+    const b = y.getImageData(0, 0, w, h).data; let s = 0, m = 0, far = 0, moved = 0
+    for (let i = 0; i < a.length; i++) { if (i % 4 === 3) continue; const d = Math.abs(a[i] - b[i]); s += d; if (d > m) m = d; if (d > 3) far++; moved += Math.abs(a[i] - src.data[i]) }
+    out[k] = { mean: +(s / (w * h * 3)).toFixed(3), max: m, over3pct: +(far / (w * h * 3) * 100).toFixed(3), edit: +(moved / (w * h * 3)).toFixed(1) }
+  }
+  const G = { ...n(), grain: 60 }, sd = (d) => { let m = 0, q = 0, k = 0; for (let i = 0; i < d.length; i += 4) { const v = d[i + 1] - src.data[i + 1]; m += v; q += v * v; k++ } return +Math.sqrt(q / k - (m / k) ** 2).toFixed(2) }
+  await g.ready(G); g.draw(c, w, h, w, h, 1); const y = new OffscreenCanvas(w, h).getContext('2d'); y.drawImage(g.canvas, 0, 0)
+  out.grainStrength = { photo: sd(render({ data: src.data, width: w, height: h }, G).data), video: sd(y.getImageData(0, 0, w, h).data) }
+  return out
+}
+window.ready = 1
+</script>

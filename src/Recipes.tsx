@@ -16,7 +16,7 @@ const Card = ({ recipe: r, photo, film, on, onPick }: { recipe: Recipe; photo: s
   </button>
 )
 
-export default function Recipes({ photo, film, active, onPick, onShow }: { photo: string; film: string | null; active: string; onPick: (r: Recipe) => void; onShow: () => void }) {
+export default function Recipes({ photo, film, active, onPick, onShow, thing = 'photo' }: { thing?: string; photo: string; film: string | null; active: string; onPick: (r: Recipe) => void; onShow: () => void }) {
   const [find, setFind] = useState('')
   const all = [...RECIPES, ...SIMS].filter((r) => `${r.name} ${filmName(r.film)}`.toLowerCase().includes(find.trim().toLowerCase()))
   const chosen = active.startsWith('r:') ? active.slice(2) : ''
@@ -38,7 +38,7 @@ export default function Recipes({ photo, film, active, onPick, onShow }: { photo
         {!all.length && <p className="mt-6">No recipe matches “{find}”.</p>}
         <p className="mt-10 max-w-prose text-dim">Recipe settings were published on <a className="link" href="https://fujixweekly.com" target="_blank" rel="noreferrer">Fuji X Weekly</a> by Ritchie Roesch and contributors; each recipe links to its page. Simulation colours are derived from <a className="link" href="https://github.com/abpy/FujifilmCameraProfiles" target="_blank" rel="noreferrer">abpy/FujifilmCameraProfiles</a> (<a className="link" href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noreferrer">CC BY-NC-SA 4.0</a>). Film and simulation names belong to their owners. This page is not affiliated with Fujifilm or Kodak.</p>
       </div>
-      {chosen ? <div className="foot"><span className="truncate">{chosen}</span><button className="btn-main shrink-0" onClick={onShow}>See it on the photo</button></div> : <span />}
+      {chosen ? <div className="foot"><span className="truncate">{chosen}</span><button className="btn-main shrink-0" onClick={onShow}>See it on the {thing}</button></div> : <span />}
     </section>
   )
 }

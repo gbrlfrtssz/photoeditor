@@ -229,6 +229,9 @@ function lut(c: Config) {
   return t
 }
 
+/** The colour table of an edit, for pictures that are drawn on the graphics card. Null when the edit leaves tone and colour alone. */
+export const table = (c: Config) => (toneOnly(c) === NO_TONE ? null : lut(c))
+
 function noiseGrid(gw: number, gh: number) { // repeatable normal noise
   let a = 0x9e3779b9
   const rnd = () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296 }

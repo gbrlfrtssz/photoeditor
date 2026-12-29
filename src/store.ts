@@ -16,6 +16,8 @@ const get = async <T,>(store: string, key: string) => ask<T | undefined>((await 
 export const readKept = async () => { try { const k = await get<Kept>('state', 'now'); return k?.v === 1 && k.shots.length ? k : null } catch { return null } }
 export const readMine = async () => { try { return (await get<Mine[]>('state', 'mine')) ?? [] } catch { return [] } }
 export const readFile = (id: string) => get<File>('files', id)
+/** The looks alone, for when no photo is open. */
+export const keepMine = async (mine: Mine[]) => { const t = (await open()).transaction('state', 'readwrite'); t.objectStore('state').put(mine, 'mine') }
 let filed: Set<string> | null = null, line: Promise<unknown> = Promise.resolve()
 /** Writes one after the other. A photo's file is written once; files of photos that are gone are deleted. */
 export function keep(k: Kept, files: Map<string, File>, mine: Mine[]): Promise<void> {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import Adjust from './Adjust'
 import { EDIT_STEPS, Steps } from './art'
 import { Logo, Head, Icon, IconButton, Shortcuts, Side, Spaces, Tabs, type Space, VERSION } from './chrome'
@@ -28,11 +28,13 @@ import { ACCEPT, isRaw, opens, pictureOf } from './files'
 import { changes, outSize, plainGeo, type Geo, type Mode } from './geo'
 import { byHand, chosen, findLens, fromRaf, lensBase, type Known } from './lens'
 import { sizeInExif } from './raw'
-import { keep, readFile, readKept, readMine, type Kept, type Mine } from './store'
+import { keep, keepMine, readFile, readKept, readMine, type Kept, type Mine } from './store'
 import { CropBar, CropLayer, CropTools, LensBar, LensSheet, RemoveBar, RemoveLayer, SaveSheet } from './Tools'
 import MotionEditor from './motion/MotionEditor'
 import type { Incoming, Job } from './motion/session'
 import VideoEditor from './video/VideoEditor'
+import Grade from './grade/Grade'
+import VideoStart from './grade/VideoStart'
 import type { Analysis, Config, Direction, Mask, Measured, Photo, Reading, Reference, Report } from './types'
 
 const TYPES = ['image/jpeg', 'image/png', 'image/webp']
@@ -70,6 +72,7 @@ export default function App() {
   const [showMask, setShowMask] = useState(true)
   const [brush, setBrush] = useState<Brush>({ on: false, size: 0.06, feather: 60, erase: false, snap: false, edit: false, take: false })
   const [space, setSpace] = useState<Space>('photo'), [visited, setVisited] = useState(false), [moved, setMoved] = useState(false), [job, setJob] = useState<Job | null>(null), [incoming, setIncoming] = useState<Incoming | null>(null)
+  const [doing, setDoing] = useState<'' | 'clip' | 'reel'>(''), [clip, setClip] = useState<File | null>(null), [clipBad, setClipBad] = useState('')
   const [focus, setFocus] = useState(false), [scope, setScope] = useState(false), [home, setHome] = useState(false), [fly, setFly] = useState('')
   const [zoom, setZoom] = useState<Zoom>(FIT), [hand, setHand] = useState(false), [peek, setPeek] = useState(false)
   const ai = useAI(), [help, setHelp] = useState(false), [toast, setToast] = useState<{ n: number; text: string } | null>(null)
@@ -345,9 +348,9 @@ export default function App() {
       if (visit.current !== at) return
     }
   }
+  const noteGrain = (v: number) => { keepGrain(v); try { localStorage.setItem('recipe-grain', String(v)) } catch { /* private window: it lasts until the page closes */ } }
   const setGrain = (v: number) => {
-    keepGrain(v)
-    try { localStorage.setItem('recipe-grain', String(v)) } catch { /* private window: it lasts until the page closes */ }
+    noteGrain(v)
     if (recipe && photo) change({ ...cfg, grain: recipeConfig(recipe, photo.film, v).grain })
   }
   const mask = cfg.masks.find((m) => m.id === maskId) ?? null
@@ -453,20 +456,24 @@ export default function App() {
     return () => removeEventListener('pointerdown', away)
   }, [exporting])
 
-  const go = (v: Space) => { setHome(false); setSpace(v); setExporting(false); if (v === 'video') setVisited(true); if (v === 'motion') setMoved(true) }
+  const go = (v: Space) => { setHome(false); setSpace(v); setExporting(false); if (v === 'video' && space === 'video') setDoing(''); if (v === 'motion') setMoved(true) }
   const spaces = <Spaces now={space} onGo={go} />, keysButton = <IconButton icon="keys" label="Keyboard shortcuts" keys="?" className="wide" onClick={() => setHelp(true)} />
   const dropping = over && photo && space === 'photo' && <div className="pointer-events-none fixed inset-0 z-50 grid place-items-center bg-black/60"><p className="rounded-full bg-powder px-8 py-4 text-2xl font-medium text-raven">{main === 'references' ? 'Drop to add a reference' : 'Drop to add photos'}</p></div>
-  const dialog = help && <Shortcuts reel={space === 'video'} onClose={() => setHelp(false)} />
+  const dialog = help && <Shortcuts reel={space === 'video'} clip={space === 'video' && doing === 'clip'} onClose={() => setHelp(false)} />
 
   // The video workspace stays alive while you go back to the photo, so nothing in it is lost.
   const openPhoto = photo ? async () => new File([await run<Blob>('export', { config: cfg, type: 'image/jpeg', quality: 0.95, geo: bent })], photo.name.replace(/\.\w+$/, '') + '.jpg', { type: 'image/jpeg' }) : null
   const forOthers = async (id: string) => { store(); const x = roll.current.find((v) => v.id === id)!; if (id === current.current && openPhoto) return openPhoto(); return new File([(await finishShot(x, 'image/jpeg', 0.95)).data], x.name.replace(/\.\w+$/, '') + '.jpg', { type: 'image/jpeg' }) }
-  const video = visited && <VideoEditor key="video" spaces={spaces} keysButton={keysButton} shots={shots} fileOf={forOthers} shown={space === 'video'} grain={grain} openPhoto={openPhoto} incoming={incoming} onAnimate={(j) => { setMoved(true); setJob(j); setSpace('motion') }} />
-  const motion = moved && <MotionEditor key="motion" spaces={spaces} keysButton={keysButton} shots={shots} current={photo?.id ?? ''} fileOf={forOthers} onAdd={() => input.current?.click()} shown={space === 'motion'} job={job} openPhoto={openPhoto} onReel={(f, shot) => { setVisited(true); setIncoming({ file: f, shot }); setSpace('video') }} />
+  const video = visited && <VideoEditor key="video" back={<button className="quiet justify-self-end" onClick={() => setDoing('')}>All of Video</button>} spaces={spaces} keysButton={keysButton} shots={shots} fileOf={forOthers} shown={space === 'video' && doing === 'reel'} grain={grain} openPhoto={openPhoto} incoming={incoming} onAnimate={(j) => { setMoved(true); setJob(j); setSpace('motion') }} />
+  const motion = moved && <MotionEditor key="motion" spaces={spaces} keysButton={keysButton} shots={shots} current={photo?.id ?? ''} fileOf={forOthers} onAdd={() => input.current?.click()} shown={space === 'motion'} job={job} openPhoto={openPhoto} onReel={(f, shot) => { setVisited(true); setIncoming({ file: f, shot }); setSpace('video'); setDoing('reel') }} />
 
+  const openClip = (f: File) => { setClipBad(''); setClip(f); setDoing('clip') }
+  const clips = <Fragment key="clips">
+    {clip && <Grade key="clip" file={clip} shown={space === 'video' && doing === 'clip'} spaces={spaces} keysButton={keysButton} mine={mine} grain={grain} onGrain={noteGrain} onMine={(m) => { setMine(m); keepMine(m).catch(() => {}) }} onHome={() => setDoing('')} onOpen={openClip} onBad={(t) => { setClip(null); setClipBad(t); setDoing('') }} />}
+    {space === 'video' && !doing && <VideoStart key="choose" spaces={spaces} error={clipBad} open={clip?.name} onBack={() => setDoing('clip')} onFile={openClip} onReel={() => { setVisited(true); setDoing('reel') }} />}</Fragment>
   const kept = !photo && past ? { pics: past.shots.slice(0, 5).map((x) => x.small), count: past.shots.length, at: past.at, onResume: resume, onFresh: () => setPast(null) } : undefined
   const start = space === 'photo' && (!photo || home || fly) && <Start key="start" kept={kept} over={over} adding={adding} error={errors.upload} spaces={spaces} back={photo ? () => setHome(false) : undefined} fly={fly} onGone={() => setFly('')} onOpen={() => input.current?.click()} />
-  if (space !== 'photo' || !photo) return <div className="h-full" {...dropProps}>{file}{video}{motion}{start}{dialog}<PencilLayer key="pencil" /></div>
+  if (space !== 'photo' || !photo) return <div className="h-full" {...dropProps}>{file}{video}{clips}{motion}{start}{dialog}<PencilLayer key="pencil" /></div>
 
   const layer = tool === 'Masks' && view === 'edited' && mask && !peek ? <MaskLayer key={mask.id} mask={mask} ratio={photo.width / photo.height} show={showMask} brush={brush} photo={{ key: photo.url, blob: async () => photo.blob }} onChange={setMask} onDraw={() => setShowMask(true)} /> : tool === 'Crop' ? <CropLayer geo={geo} ratio={pr} turning={turning} size={full} onChange={frameIt} />
     : tool === 'Remove' && !peek ? <RemoveLayer size={wipe} busy={erasing} onStroke={(points) => { setSpotId(''); setSpots((l) => [...l, { id: crypto.randomUUID(), on: true, size: wipe, points, thumb: '', patch: {} }]) }} /> : undefined
@@ -547,7 +554,7 @@ export default function App() {
       </div>
       {keeping && <SaveSheet src={edited} start={recipe ? `My ${recipe.name}` : ''} onSave={keepLook} onClose={() => setKeeping(false)} />}
       {choosing && <LensSheet now={geo.lens.name} camera={photo.shot.camera} onClose={() => setChoosing(false)} onPick={useLens} />}
-      {video}{motion}{start}{dropping}{dialog}<PencilLayer key="pencil" />
+      {video}{clips}{motion}{start}{dropping}{dialog}<PencilLayer key="pencil" />
     </div>
   )
 }

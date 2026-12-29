@@ -10,7 +10,9 @@ React, TypeScript and Vite. The public version: https://gbrlfrtssz.github.io/pho
 - Photo: RAW developing for Fujifilm and other cameras (LibRaw), HEIC (libheif), film recipes, reference looks, scopes, JPG and PNG export
 - Several photos at once (up to 40): each keeps its own edit, references and undo steps; one look can be copied to all or to a selection; all export in one ZIP
 - On an iPhone or iPad an export opens a screen with **Save to gallery**, which uses the phone's share menu; several photos go together, without a ZIP. If the menu is blocked, the photo can be held to save it
-- Video: a style sheet from 1 to 5 recordings of reels you like, a storyboard to approve, cuts on the beat, captions from speech (Whisper base, on the device), pauses cut out, sound effects, changes asked for in words, MP4 export
+- Video opens with two choices, **Edit a video** and **Cut a reel**
+- Edit a video: the look of one clip, with the same looks, light, colour, curves, glow and grain as Photo, live playback, before and after, scopes, and MP4 export at the clip's own size with its sound. No cutting: that is the reel's job. `src/grade/gpu.ts` draws the edit with WebGL 2 from the colour table of the photo engine, and `tests/grade.html` compares the two
+- Reel: a style sheet from 1 to 5 recordings of reels you like, a storyboard to approve, cuts on the beat, captions from speech (Whisper base, on the device), pauses cut out, sound effects, changes asked for in words, MP4 export
 - Glow (Effects panel, or Finish): diffusion, bloom and halation, each with its own settings; on the whole photo, only in masks, or kept out of a mask. The light is measured and spread apart from the photo (`src/scatter.ts`)
 - Masks: click an object to select it, a brush that selects whole objects, lasso, gradients and ranges; editable outline points; masks stack as layers
   - Under the photo, the chosen mask has Paint, Erase, brush size, Clear and Delete, so a phone needs no side panel
