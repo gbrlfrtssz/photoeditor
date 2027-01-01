@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type
 import Adjust from '../Adjust'
 import { Head, Icon, IconButton, Logo, Segments, Side, Tabs } from '../chrome'
 import { neutral, same } from '../config'
-import HarmonyBar from '../Harmony'
+import HarmonyBar from '../HarmonyBar'
 import { CurveBar, Tune, type Tool } from '../Dock'
 import { run } from '../engineClient'
 import { plainGeo } from '../geo'
