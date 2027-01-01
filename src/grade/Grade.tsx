@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type
 import Adjust from '../Adjust'
 import { Head, Icon, IconButton, Logo, Segments, Side, Tabs } from '../chrome'
 import { neutral, same } from '../config'
+import HarmonyBar from '../Harmony'
 import { CurveBar, Tune, type Tool } from '../Dock'
 import { run } from '../engineClient'
 import { plainGeo } from '../geo'
@@ -22,7 +23,7 @@ import { gradeVideo, type Made } from './export'
 import { Grader } from './gpu'
 import { isVideo } from './VideoStart'
 
-const NONE = 'own', TOOLS: Tool[] = ['Looks', 'Light', 'Colour', 'Curve', 'Finish'], VIEWS: View[] = ['compare', 'original', 'edited', 'side'], GEO = plainGeo(), SPOTS: never[] = []
+const NONE = 'own', TOOLS: Tool[] = ['Looks', 'Light', 'Colour', 'Harmony', 'Curve', 'Finish'], VIEWS: View[] = ['compare', 'original', 'edited', 'side'], GEO = plainGeo(), SPOTS: never[] = []
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
 const slug = (t: string) => t.replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '')
 interface Clip { url: string; width: number; height: number; secs: number; still: string; blob: Blob }
@@ -73,6 +74,9 @@ export default function Grade({ file, shown, spaces, keysButton, mine, onMine, g
   const say = (text: string) => setToast((t) => ({ n: (t?.n ?? 0) + 1, text }))
   const [blank] = useState(neutral), cfg = edits[active] ?? blank, untouched = same(cfg, blank), change = (c: Config) => setEdits((e) => ({ ...e, [active]: c }))
   const recipe = [...RECIPES, ...SIMS].find((r) => 'r:' + r.name === active) ?? null, own = mine.find((m) => m.id === active)
+
+  // The main colour of a harmony comes from one frame, so it is the same through the whole clip.
+  const steady = usePixels(clip && tool === 'Harmony' ? clip.still : '')
 
   // ---------- the picture ----------
   const video = useRef<HTMLVideoElement>(null), canvas = useRef<HTMLCanvasElement>(null), plain = useRef<HTMLCanvasElement>(null), bar = useRef<HTMLInputElement>(null), stamp = useRef<HTMLSpanElement>(null), card = useRef<Grader | null>(null)
@@ -209,9 +213,10 @@ export default function Grade({ file, shown, spaces, keysButton, mine, onMine, g
         {scope && <div className="scopes"><Scope now={untouched ? was : now} was={was} /></div>}
       </main>
       <section className="dock" aria-label="Tools">
-        <div className={`panel ${tool === 'Colour' ? 'tall' : tool === 'Finish' && glowing ? 'taller' : ''}`} role="tabpanel" aria-label={tool}>
+        <div className={`panel ${tool === 'Colour' ? 'tall' : tool === 'Harmony' || (tool === 'Finish' && glowing) ? 'taller' : ''}`} role="tabpanel" aria-label={tool}>
           {tool === 'Looks' && clip && <Strip photo={{ url: clip.still }} looks={looks} active={active} onPick={(l) => pick(l, true)} onAll={() => setAll(true)} onKeep={untouched || (own && same(cfg, { ...own.config, masks: [] })) ? undefined : () => { paint(); setKeeping(canvas.current!.toDataURL('image/jpeg', 0.85)) }} />}
           {(tool === 'Light' || tool === 'Colour' || tool === 'Finish') && <Tune tool={tool} glowing={glowing} onGlow={setGlowing} config={cfg} onChange={change} />}
+          {tool === 'Harmony' && <HarmonyBar config={cfg} was={steady} onChange={change} />}
           {tool === 'Curve' && <CurveBar config={cfg} bins={bins} onChange={change} />}
         </div>
         <Tabs label="Tools" tabs={TOOLS.map((t) => [t, t])} now={tool} onGo={setTool} start={<button disabled={untouched} onClick={() => { change(neutral()); say('Back to the original') }}>Reset all</button>} end={<button aria-expanded={side} onClick={() => setSide(!side)}>{more}</button>} />

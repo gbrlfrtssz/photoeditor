@@ -13,6 +13,7 @@ window.compare = async (w, h) => {
   const glow = (m) => ({ ...n(), glow: { ...n().glow, on: true, mode: m, [m]: { ...glowSet(m), amount: 80 } } })
   const rec = (name) => ({ ...recipeConfig(RECIPES.find((r) => r.name === name), null), grain: 0 })
   const tests = { original: n(), exposure: { ...n(), exposure: .7, contrast: 30, highlights: -40, shadows: 40 }, colour: { ...n(), temperature: 40, tint: -10, vibrance: 50, saturation: 20 }, portra: rec('Kodak Portra 400'), cinestill: rec('CineStill 800T'), trix: rec('Kodak Tri-X 400'),
+    ...Object.fromEntries(['mono', 'analogous', 'complementary', 'split', 'triad', 'square'].map((type) => ['harmony ' + type, { ...n(), harmony: { type, hue: 212, amount: 70, skin: true } }])),
     clarity: { ...n(), clarity: 60, texture: 40, dehaze: 30 }, sharp: { ...n(), sharpness: 80 }, noise: { ...n(), noise_reduction: 50 }, vignette: { ...n(), vignette: -60 }, diffusion: glow('diffusion'), bloom: glow('bloom'), halation: glow('halation') }
   for (const [k, cfg] of Object.entries(tests)) {
     const a = render({ data: src.data, width: w, height: h }, cfg).data

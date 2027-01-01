@@ -61,7 +61,7 @@ void main(){vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));gl_Posit
 
 interface Tex { t: WebGLTexture; f: WebGLFramebuffer | null; w: number; h: number }
 type Prog = { p: WebGLProgram; at: Map<string, [WebGLUniformLocation, number]> }
-const plain = neutral(), toneKey = (c: Config) => JSON.stringify([c.exposure, c.contrast, c.highlights, c.shadows, c.whites, c.blacks, c.temperature, c.tint, c.saturation, c.vibrance, c.hsl, c.grading, c.curves, c.film, c.film_amount])
+const plain = neutral(), toneKey = (c: Config) => JSON.stringify([c.exposure, c.contrast, c.highlights, c.shadows, c.whites, c.blacks, c.temperature, c.tint, c.saturation, c.vibrance, c.hsl, c.grading, c.curves, c.film, c.film_amount, c.harmony ?? null])
 const NO_TONE = toneKey(plain)
 const lumaOf = (v: number[]) => 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]
 function noise() { // repeatable normal noise

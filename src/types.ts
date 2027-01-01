@@ -20,6 +20,9 @@ export interface Mask {
   /** Oval turn in degrees; outlines pushed out or in; how much of the edit shows, 0..100; replaces the layers below in its area. */
   angle?: number; grow?: number; amount?: number; cover?: boolean
 }
+export type HarmonyName = 'mono' | 'analogous' | 'complementary' | 'split' | 'triad' | 'square'
+/** `hue` is the main colour in degrees. With `skin`, colours that look like skin stay. */
+export interface Harmony { type: HarmonyName; hue: number; amount: number; skin: boolean }
 export type Config = Record<NumericKey, number> & {
   version: 1
   hsl: Record<BandName, Wheel>
@@ -29,6 +32,8 @@ export type Config = Record<NumericKey, number> & {
   film: string
   film_amount: number
   glow: Glow
+  /** Missing in edits kept by versions before 1.6. */
+  harmony?: Harmony | null
 }
 export interface Photo { id: string; name: string; format: string; width: number; height: number; bytes: number; exif: { label: string; value: string }[]; segment: Uint8Array | null; raf: boolean; shot: import('./exif').Shot; film: string | null; measured: Measured; blob: Blob; url: string }
 export interface Measured { black_level: number; white_level: number; median_brightness: number; contrast_range: number; average_chroma: number; clipped_shadows_pct: number; clipped_highlights_pct: number; palette: string[]; black_and_white: boolean; casts: Record<Zone, { green_red: number; blue_yellow: number }> }

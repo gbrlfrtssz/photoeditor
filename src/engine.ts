@@ -2,6 +2,7 @@
    Tone and colour maths adapted from MirrorLab (MIT, (c) 2025 Pranav Dwivedi, github.com/pronzzz/mirrorlab).
    Order: noise reduction, dehaze, clarity, texture, sharpening; then tone and colour through a 3D LUT; then glow (scatter.ts), vignette and grain.
    Radii are fractions of the long edge, so a small preview matches the full export. */
+import { harmonise } from './harmony'
 import { brighten, lightOn, warp, type Geo, type Mode } from './geo'
 import { glow } from './scatter'
 import { BANDS, ZONES, neutral, spline } from './config'
@@ -48,6 +49,7 @@ export function toneColour(c: Config) {
   const graded = zones.some((z) => z.some(Boolean)), pivot = 0.5 + (c.grading.balance / 100) * 0.25
   const sat = 1 + c.saturation / 100, vib = c.vibrance / 100
   const sc = (x: number) => (x < 0.5 ? 0.5 * (2 * x) ** k : 1 - 0.5 * (2 - 2 * x) ** k)
+  const harmony = c.harmony?.amount ? harmonise(c.harmony) : null
   return (r: number, g: number, b: number, out: { [i: number]: number }, o: number) => {
     r *= gain[0]; g *= gain[1]; b *= gain[2]
     if (tone) {
@@ -81,6 +83,7 @@ export function toneColour(c: Config) {
       b += ws * zones[0][2] + wm * zones[1][2] + wt * zones[2][2]
     }
     out[o] = clip(r); out[o + 1] = clip(g); out[o + 2] = clip(b)
+    harmony?.(out, o)
   }
 }
 

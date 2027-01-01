@@ -3,6 +3,7 @@ import Adjust from './Adjust'
 import { EDIT_STEPS, Steps } from './art'
 import { Logo, Head, Icon, IconButton, Shortcuts, Side, Spaces, Tabs, type Space, VERSION } from './chrome'
 import { glowFromMask, MAX_REFS, neutral, same } from './config'
+import HarmonyBar from './Harmony'
 import { CurveBar, MaskBar, Tune, TOOLS, type Tool } from './Dock'
 import { RefStrip, Strip, recipeLooks, type Look } from './Looks'
 import { canSave, hasAI, loose, plain, PUBLIC, save, saveCube, useAI } from './open'
@@ -410,7 +411,7 @@ export default function App() {
     setRefId(r.id)
     if (d) { if (active !== r.id) say(label(d)); open(r.id) } else if (!creating) create([r])
   }
-  const before = usePixels(photo && scope && space === 'photo' ? original : ''), after = usePixels(photo && scope && space === 'photo' && !untouched ? edited : '')
+  const before = usePixels(photo && (scope || tool === 'Harmony') && space === 'photo' ? original : ''), after = usePixels(photo && scope && space === 'photo' && !untouched ? edited : '')
   const pixels = untouched ? before : after ?? before
   const enterFocus = (on: boolean) => {
     setFocus(on)
@@ -522,13 +523,14 @@ export default function App() {
             {focus && <IconButton icon="exit" label="Back to the tools" keys="F" onClick={() => enterFocus(false)} />}</div>}
         </main>
         <section className="dock" aria-label="Tools">
-          <div className={`panel ${tool === 'Crop' ? 'taller crophigh' : tool === 'Lens' ? 'tall lenshigh' : tool === 'Masks' ? (mask ? 'taller' : 'tall') : tool === 'Colour' ? 'tall' : tool === 'Finish' && glowing ? 'taller' : ''}`} role="tabpanel" aria-label={tool}>
+          <div className={`panel ${tool === 'Crop' ? 'taller crophigh' : tool === 'Lens' ? 'tall lenshigh' : tool === 'Masks' ? (mask ? 'taller' : 'tall') : tool === 'Colour' ? 'tall' : tool === 'Harmony' || (tool === 'Finish' && glowing) ? 'taller' : ''}`} role="tabpanel" aria-label={tool}>
             {tool === 'Looks' && <Strip photo={photo} looks={looks} active={active} onPick={(l) => pick(l, true)} onAll={() => setMain('recipes')} onKeep={untouched || (own && same({ ...cfg, masks: [] }, { ...own.config, masks: [] })) ? undefined : () => setKeeping(true)} />}
             {tool === 'Crop' && <CropBar geo={geo} ratio={pr} knob={turnBy} onKnob={setTurnBy} onChange={frameIt} />}
             {tool === 'Remove' && <RemoveBar spots={spots} size={wipe} chosen={spotId} onSize={setWipe} onChoose={setSpotId} onChange={setSpots} />}
             {tool === 'Lens' && <LensBar lens={geo.lens} guess={guess} camera={photo.shot.camera} jpegOfRaw={photo.raf && !rawOn} onGuess={() => useLens(guess)} knob={lensKnob} onKnob={setLensKnob} onChange={(lens) => setGeo({ ...geo, lens })} onChoose={() => setChoosing(true)} />}
             {tool === 'References' && <RefStrip refs={refs} directions={directions} active={active} working={refs.filter((r) => busy[`dir-${r.id}`]).map((r) => r.id)} onPick={pickRef} onFind={() => setMain('references')} />}
             {(tool === 'Light' || tool === 'Colour' || tool === 'Finish') && <Tune tool={tool} glowing={glowing} onGlow={setGlowing} config={cfg} onChange={change} />}
+            {tool === 'Harmony' && <HarmonyBar config={cfg} was={before} onChange={change} />}
             {tool === 'Curve' && <CurveBar config={cfg} bins={before?.bins} onChange={change} />}
             {tool === 'Masks' && <MaskBar masks={cfg.masks} selected={mask?.id ?? null} brush={brush} onBrush={(b) => { setBrush(b); setView('edited'); setShowMask(true) }} onDelete={(id) => { change({ ...cfg, masks: cfg.masks.filter((x) => x.id !== id) }); setMaskId(null); setBrush((b) => ({ ...b, on: false, erase: false, edit: false, take: false })) }} onSelect={(id) => { setMaskId(id); setBrush((b) => ({ ...b, on: false, erase: false, edit: false, take: false })) }} onTurn={() => showMask && setShowMask(false)} onChange={(masks) => change(glowFromMask(cfg, masks))}
               onAdd={(m) => { change({ ...cfg, masks: [...cfg.masks, m] }); setMaskId(m.id); setShowMask(true); setView('edited'); setBrush((b) => ({ ...b, on: false, erase: false, edit: false, take: false })); if (!narrow()) setSide('detail') }} />}

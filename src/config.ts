@@ -21,7 +21,7 @@ export const neutral = (): Config => ({
   hsl: Object.fromEntries(BANDS.map(([n]) => [n, flat()])) as Config['hsl'],
   grading: { shadows: flat(), midtones: flat(), highlights: flat(), balance: 0 },
   curves: { rgb: line(), red: line(), green: line(), blue: line() },
-  masks: [], film: 'none', film_amount: 100, glow: glowOff(),
+  masks: [], film: 'none', film_amount: 100, glow: glowOff(), harmony: null,
 })
 const text = (c: Config) => JSON.stringify({ ...neutral(), ...c })
 export const same = (a: Config, b: Config) => text(a) === text(b)
