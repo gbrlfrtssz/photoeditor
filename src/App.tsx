@@ -75,6 +75,7 @@ export default function App() {
   const [space, setSpace] = useState<Space>('photo'), [visited, setVisited] = useState(false), [moved, setMoved] = useState(false), [job, setJob] = useState<Job | null>(null), [incoming, setIncoming] = useState<Incoming | null>(null)
   const [doing, setDoing] = useState<'' | 'clip' | 'reel'>(''), [clip, setClip] = useState<File | null>(null), [clipBad, setClipBad] = useState('')
   const [focus, setFocus] = useState(false), [scope, setScope] = useState(false), [home, setHome] = useState(false), [fly, setFly] = useState('')
+  const [exported, setExported] = useState<string[]>([])
   const [zoom, setZoom] = useState<Zoom>(FIT), [hand, setHand] = useState(false), [peek, setPeek] = useState(false)
   const ai = useAI(), [help, setHelp] = useState(false), [toast, setToast] = useState<{ n: number; text: string } | null>(null)
   // A film swap that comes with RAW or JPEG is not an edit, so the undo steps follow it.
@@ -501,9 +502,9 @@ export default function App() {
           <IconButton icon="focus" label="Only the photo" keys="F" className="wide" onClick={() => enterFocus(true)} />
           {keysButton}
           <div data-export className="ml-1.5"><button className="btn-main" aria-expanded={exporting} onClick={() => setExporting(!exporting)}>Export</button>
-            {exporting && <ExportBar photo={{ ...photo, ...(([width, height]) => ({ width, height }))(outSize(photo.width, photo.height, bent)) }} geo={bent} config={cfg} label={proposal ? label(proposal) : recipe?.name ?? own?.name ?? ''} untouched={untouched} shots={shots} marked={marked} current={() => { store(); return roll.current }} />}</div>
+            {exporting && <ExportBar photo={{ ...photo, ...(([width, height]) => ({ width, height }))(outSize(photo.width, photo.height, bent)) }} geo={bent} config={cfg} label={proposal ? label(proposal) : recipe?.name ?? own?.name ?? ''} untouched={untouched} shots={shots} marked={marked} current={() => { store(); return roll.current }} onPart={setExported} />}</div>
         </Head>
-        <Roll shots={shots} open={photo.id} opening={opening} live={cfg === blank ? undefined : refilm({ [active]: cfg }, photo.film, shots.find((x) => x.id === photo.id)?.film ?? null)[active]} marked={marked} adding={adding} applied={applied.length} liveGeo={bent} canApply={!untouched} saved={saved} onOpen={openShot} onMark={setMarked} onRemove={removeShots} onAdd={() => input.current?.click()} onApply={applyToOthers} onUndo={undoApply} />
+        <Roll exported={exporting ? exported : []} shots={shots} open={photo.id} opening={opening} live={cfg === blank ? undefined : refilm({ [active]: cfg }, photo.film, shots.find((x) => x.id === photo.id)?.film ?? null)[active]} marked={marked} adding={adding} applied={applied.length} liveGeo={bent} canApply={!untouched} saved={saved} onOpen={openShot} onMark={setMarked} onRemove={removeShots} onAdd={() => input.current?.click()} onApply={applyToOthers} onUndo={undoApply} />
         <main className="stage">
           <Stage photo={framed!} look={active} reference={reference} referenceSrc={reference?.url ?? ''} view={peek && view !== 'side' ? 'original' : view} original={original} edited={edited} layer={layer} zoom={zoom} onZoom={setZoom} hand={hand} toast={toast} />
           <div className="alerts">
@@ -602,15 +603,18 @@ function Start({ kept, over, adding, error, spaces, back, fly, onGone, onOpen }:
 }
 
 const slug = (t: string) => t.replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '')
-function ExportBar({ geo, photo, config, label, untouched, shots, marked, current }: { geo: Geo; photo: Photo; config: Config; label: string; untouched: boolean; shots: Shot[]; marked: string[]; current: () => Shot[] }) {
+function ExportBar({ geo, photo, config, label, untouched, shots, marked, current, onPart }: { geo: Geo; photo: Photo; config: Config; label: string; untouched: boolean; shots: Shot[]; marked: string[]; current: () => Shot[]; onPart: (ids: string[]) => void }) {
   const [format, setFormat] = useState<'jpg' | 'png' | 'cube'>('jpg')
   const [quality, setQuality] = useState(95)
   const [many, setMany] = useState(marked.length > 1)
-  const [state, setState] = useState<{ busy?: string; error?: string; done?: string }>({}), stop = useRef(false)
-  useEffect(() => () => { stop.current = true }, [])
+  const [state, setState] = useState<{ busy?: string; error?: string; done?: string; part?: number }>({}), stop = useRef(false)
+  useEffect(() => () => { stop.current = true; onPart([]) }, [])
+  // A new choice is a new export: the button offers it again.
+  useEffect(() => setState((s) => (s.done ? {} : s)), [format, many, quality])
   const count = marked.length || shots.length
   async function go() {
     stop.current = false
+    onPart([])
     setState({ busy: 'Exporting, a few seconds…' })
     try {
       if (format === 'cube') {
@@ -620,24 +624,24 @@ function ExportBar({ geo, photo, config, label, untouched, shots, marked, curren
       const type = format === 'jpg' ? 'image/jpeg' : 'image/png', packed = await canSave()
       const base = (n: string) => slug(n.replace(/\.[^.]+$/, '')) || 'photo'
       if (many && shots.length > 1) {
-        const list = current().filter((x) => !marked.length || marked.includes(x.id)), files: { name: string; data: Blob }[] = [], failed: string[] = [], jpeg: string[] = [], used = new Set<string>()
+        const list = current().filter((x) => !marked.length || marked.includes(x.id)), files: { name: string; data: Blob }[] = [], failed: string[] = [], jpeg: string[] = [], used = new Set<string>(), ready: string[] = []
         for (const [i, x] of list.entries()) {
           if (stop.current) return
-          setState({ busy: `Exporting ${i + 1} of ${list.length}…` })
+          setState({ busy: `Exporting ${i + 1} of ${list.length}…`, part: i / list.length })
           try {
             const { data, camera } = await finishShot(x, type, quality / 100), look = x.work.active.startsWith('r:') ? slug(x.work.active.slice(2)).toLowerCase() : x.work.edits[x.work.active] || x.work.spots.some((v) => v.on) || changes(x.work.geo, 'crop') ? 'edited' : 'original'
             let name = `${base(x.name)}_${look}`
             for (let n = 2; used.has(name.toLowerCase()); n++) name = `${base(x.name)}-${n}_${look}`
             if (camera) jpeg.push(x.name)
-            used.add(name.toLowerCase()); files.push({ name: `${name}.${format}`, data })
+            used.add(name.toLowerCase()); files.push({ name: `${name}.${format}`, data }); ready.push(x.id); onPart([...ready])
           } catch { failed.push(x.name) }
         }
         if (stop.current) return
         if (!files.length) throw new Error('None of these photos could be exported. Try again with fewer photos.')
-        setState({ busy: packed ? 'Putting them in one ZIP…' : 'Almost there…' })
+        setState({ busy: packed ? 'Putting them in one ZIP…' : 'Almost there…', part: 1 })
         await save(packed ? [{ name: `photos_${files.length}.zip`, data: await zip(files) }] : files)
         const lost = [failed.length ? `These could not be exported: ${failed.join(', ')}.` : '', jpeg.length ? `The RAW could not be developed for ${jpeg.join(', ')}, so the camera JPEG was used.` : ''].filter(Boolean).join(' ')
-        return setState(lost ? { error: `Exported ${files.length} photos. ${lost}` } : { done: packed ? `Saved ${files.length} photos in photos_${files.length}.zip.` : '' })
+        return setState(lost ? { error: `Exported ${files.length} photos. ${lost}` } : { done: packed ? `Saved ${files.length} photos in photos_${files.length}.zip.` : '', part: packed ? 1 : undefined })
       }
       const blob = await run<Blob>('export', { config, type, quality: quality / 100, geo })
       const filename = `${base(photo.name)}_${slug(label).toLowerCase().slice(0, 40) || 'edited'}.${format}`
@@ -656,8 +660,8 @@ function ExportBar({ geo, photo, config, label, untouched, shots, marked, curren
       <fieldset className="flex items-center gap-3.5"><legend className="sr-only">Format</legend>{(['jpg', 'png', 'cube'] as const).map((f) => <label key={f} className="flex items-center gap-1.5"><input type="radio" name="format" className="accent-powder" checked={format === f} onChange={() => setFormat(f)} />{f === 'cube' ? 'LUT' : f.toUpperCase()}</label>)}{format !== 'cube' && !(many && shots.length > 1) && <span className="num narrow ml-auto whitespace-nowrap text-dim">{photo.width} × {photo.height}</span>}</fieldset>
       {format === 'cube' && <p className="mt-3 text-dim">A .cube file with the colours of this look, for DaVinci Resolve and other video editors. Glow, grain, masks and crop can't go in a LUT.</p>}
       {format === 'jpg' && <label className="mt-3 flex items-center gap-3">Quality<input type="range" className="range" min={60} max={100} value={quality} onChange={(e) => setQuality(Number(e.target.value))} /><span className="num w-7 text-right">{quality}</span></label>}
-      <button className="btn-main mt-4 w-full" disabled={!!state.busy} onClick={go}>{state.busy ?? `Export ${format === 'cube' ? '.cube' : format.toUpperCase()}`}</button>
-      {state.busy && <div className="busy-bar mt-3" />}
+      <button className="btn-main mt-4 w-full" disabled={!!state.busy} onClick={go}>{state.busy ?? (state.part === 1 && state.done ? '✓ Exported' : `Export ${format === 'cube' ? '.cube' : format.toUpperCase()}`)}</button>
+      {state.part !== undefined ? <div className="part-bar mt-3" aria-hidden><i style={{ transform: `scaleX(${state.part})` }} /></div> : state.busy && <div className="busy-bar mt-3" />}
       {(state.done || state.error || (untouched && !many && format !== 'cube')) && <p role="status" className={`mt-3 ${state.error ? 'text-pop' : 'text-dim'}`}>{state.error || state.done || 'No edits yet: this exports a copy that looks like the original.'}</p>}
     </div>
   )

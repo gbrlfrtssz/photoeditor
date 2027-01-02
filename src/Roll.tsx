@@ -54,8 +54,8 @@ function Picture({ shot, config, geo }: { shot: Shot; config?: Config; geo: Geo 
   return <img src={src.url} alt="" draggable={false} className="size-full object-cover" />
 }
 
-export default function Roll({ shots, open, opening, live, liveGeo, marked = [], adding, applied = 0, canApply, saved, onOpen, onMark, onRemove, onAdd, onApply, onUndo }: {
-  shots: Shot[]; open: string; opening: string; live?: Config; liveGeo?: Geo; marked?: string[]; adding?: { done: number; of: number } | null; applied?: number; canApply?: boolean; saved?: boolean
+export default function Roll({ shots, open, opening, live, liveGeo, marked = [], exported = [], adding, applied = 0, canApply, saved, onOpen, onMark, onRemove, onAdd, onApply, onUndo }: {
+  shots: Shot[]; open: string; opening: string; live?: Config; liveGeo?: Geo; marked?: string[]; exported?: string[]; adding?: { done: number; of: number } | null; applied?: number; canApply?: boolean; saved?: boolean
   onOpen: (id: string) => void; onMark?: (ids: string[]) => void; onRemove?: (ids: string[]) => void; onAdd: () => void; onApply?: () => void; onUndo?: () => void
 }) {
   const rail = useRef<HTMLUListElement>(null), from = useRef(open)
@@ -75,7 +75,7 @@ export default function Roll({ shots, open, opening, live, liveGeo, marked = [],
               </button>
               {opening === s.id && <span className="busy-bar !absolute inset-x-0 bottom-0" />}
               {onMark && shots.length > 1 && <input type="checkbox" checked={on} aria-label={`Select ${s.name}`} onChange={() => toggle(s.id)} className={`absolute top-1 left-1 accent-powder transition-opacity focus-visible:opacity-100 ${marked.length ? '' : 'opacity-0 group-hover:opacity-100'}`} />}
-              {here && saved !== undefined && <span className="kept" data-on={saved} title="Saved on this device"><svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="m4.500 10.500 3.500 3.500 7.500-8" /></svg></span>}
+              {(exported.length > 0 || (here && saved !== undefined)) && <span className="kept" data-on={exported.length ? exported.includes(s.id) : saved} title={exported.length ? 'Exported' : 'Saved on this device'}><svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="m4.500 10.500 3.500 3.500 7.500-8" /></svg></span>}
               {here && <Mark />}
             </li>
           )

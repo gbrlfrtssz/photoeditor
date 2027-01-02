@@ -353,6 +353,9 @@
 @keyframes print { from { transform: translateY(-66px); } }
 @keyframes beat { from { transform: scaleY(1); } to { transform: scaleY(0.45); } }
 @keyframes slides { 0% { transform: none; } 33% { transform: translateX(-50px); } 66% { transform: translateX(-100px); } }
+/* Fills with the photos that are really done. */
+.part-bar { overflow: hidden; height: 6px; border-radius: 9px; background: var(--color-line); }
+.part-bar i { display: block; height: 100%; background: var(--color-powder); transform-origin: 0 50%; transition: transform 0.3s ease-out; }
 .busy-bar { position: relative; overflow: hidden; height: 2px; background: var(--color-line); }
 .busy-bar::after { content: ''; position: absolute; inset: 0; width: 30%; background: var(--color-powder); animation: sweep 1.3s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) {
